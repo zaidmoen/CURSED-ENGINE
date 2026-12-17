@@ -123,7 +123,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       if(pending && spawnDelay<=0 && enemies.length<limit){const batch=Math.min(8,pending,limit-enemies.length);for(let j=0;j<batch;j++){spawn();pending--;}spawnDelay=Math.max(.035,.12*Math.pow(.85,wave-1));}
       if(cast?.pour==='frost' && cast.target){area(cast.target,cast.spread,45*dt,1.5);if(twister.phase==='live'&&distance(cast.target,twister.base)<15){fusion='ABSOLUTE ZERO';fusionTime=5;}}
       const boom=blast.phase==='boom';
-      if(boom&&!lastBlast){vfx.impact(blast.centre,16,0xffbb55);const collapse=hole.phase==='open'||hole.phase==='shut'||hole.phase==='burst';area(blast.centre,collapse?35:22,collapse?380:220,0,collapse?7:3);if(collapse){fusion='VOID COLLAPSE';fusionTime=5;area(hole.centre,25,300,0,6);}}
+      if(boom&&!lastBlast){vfx.solar(blast.centre);const collapse=hole.phase==='open'||hole.phase==='shut'||hole.phase==='burst';area(blast.centre,collapse?35:22,collapse?380:220,0,collapse?7:3);if(collapse){fusion='VOID COLLAPSE';fusionTime=5;area(hole.centre,25,300,0,6);}}
       lastBlast=boom;
       for(const e of enemies){
         e.captured=false;
