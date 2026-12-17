@@ -1,6 +1,6 @@
 /*
 Adapted from MatinOboodi/Satoru_Gojo-Cursed-Technique, indexx.html
-https://github.com/MatinOboodi/Satoru_Gojo-Cursed-Technique/blob/3d70ca1f1735e32d4778f64c3e0ff5cdc845523f/indexx.html
+https://github.com/MatinOboodi/Satoru_Gojo-Cursed-Technique/blob/main/indexx.html (source blob 3d70ca1f1735e32d4778f64c3e0ff5cdc845523f)
 Source: https://github.com/MatinOboodi/Satoru_Gojo-Cursed-Technique
 Original target generation and phase math retained; integration uses the game clock,
 world scaling, and the existing game compositor. No webcam or UI imported.
@@ -38,7 +38,7 @@ const targetPositions=new Float32Array(COUNT*3), targetColors=new Float32Array(C
 geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
 geometry.setAttribute('color',new THREE.BufferAttribute(colors,3).setUsage(THREE.DynamicDrawUsage));
 geometry.setAttribute('size',new THREE.BufferAttribute(sizes,1).setUsage(THREE.DynamicDrawUsage));
-const material=new THREE.PointsMaterial({size:.35*.28,vertexColors:true,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,toneMapped:false});
+const material=new THREE.PointsMaterial({size:.35*.28*1.6,vertexColors:true,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,toneMapped:false});
 const particles=new THREE.Points(geometry,material);particles.frustumCulled=false;particles.renderOrder=14;particles.visible=false;parent.add(particles);
 let purplePhase=0, accumulated=0;
 const bloomPass={strength:5.5}; // original strength values are exposed to the game compositor
@@ -471,7 +471,7 @@ function update(dt,elapsed,fade,scale=.28){
   geometry.attributes.position.needsUpdate=true;geometry.attributes.color.needsUpdate=true;geometry.attributes.size.needsUpdate=true;
   particles.rotation.z+=.08*dt*60;particles.rotation.y+=.04*dt*60;
   particles.scale.setScalar(scale*(purplePhase>=2?1+Math.sin(elapsed*12)*.15:1));
-  material.size=.35*scale;material.opacity=fade;
+  material.size=.35*scale*1.6; // compensate for the game's wider cinematic cameramaterial.opacity=fade;
 }
 return {particles,reset,update,get bloom(){return bloomPass.strength;},hide(){particles.visible=false;},dispose(){particles.removeFromParent();geometry.dispose();material.dispose();}};
 }
