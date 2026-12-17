@@ -19,7 +19,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
     e.visual={root,inner,mixer,actions,current:null};scene.add(root);
   }
   function removeVisual(e){const v=e.visual;if(!v)return;v.mixer.stopAllAction();v.mixer.uncacheRoot(v.inner);v.root.removeFromParent();e.visual=null;}
-  function animate(e,dt){attach(e);const v=e.visual;if(!v)return false;v.root.position.set(e.x,e.y,e.z);v.root.rotation.y=e.yaw;v.root.scale.setScalar(e.scale);const name=e.hit>.65?'Idle_Attack':e.moving<.15?'Idle':e.type==='runner'?'Run':'Walk';const next=v.actions[name];if(next&&v.current!==name){const prev=v.actions[v.current];next.reset().play();if(prev)next.crossFadeFrom(prev,.18,false);v.current=name;}v.mixer.update(dt*(e.slow>0?.3:1));return true;}
+  function animate(e,dt){attach(e);const v=e.visual;if(!v)return false;v.root.position.set(e.x,e.y,e.z);v.root.rotation.set(e.airborne?Math.sin(e.phase+e.y*.7)*.65:0,e.yaw,e.airborne?Math.cos(e.phase+e.y*.8)*.8:0,'YXZ');v.root.scale.setScalar(e.scale);const name=e.airborne?'Jump_Idle':e.stun>0?'HitReact':e.hit>.65?'Idle_Attack':e.moving<.15?'Idle':e.type==='runner'?'Run':'Walk';const next=v.actions[name];if(next&&v.current!==name){const prev=v.actions[v.current];next.reset().play();if(prev)next.crossFadeFrom(prev,.18,false);v.current=name;}v.mixer.update(dt*(e.slow>0?.3:1));return true;}
 
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.92 });
@@ -37,13 +37,13 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
     const p=walker.feet, a=Math.random()*Math.PI*2, r=18+Math.random()*10;
     const type=wave%5===0 && pending===1?'titan':wave>1 && Math.random()<0.3?'runner':'walker';
     const x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r;
-    enemies.push({x,z,y:world.ground(x,z),type,hp:type==='titan'?280:type==='runner'?55:90,speed:type==='runner'?4.3:type==='titan'?1.3:2.0,scale:type==='titan'?1.8:1, yaw:0, phase:Math.random()*6.28, slow:0, hit:0, stride:0, moving:0});
+    enemies.push({x,z,y:world.ground(x,z),type,hp:type==='titan'?280:type==='runner'?55:90,speed:type==='runner'?4.3:type==='titan'?1.3:2.0,scale:type==='titan'?1.8:1, yaw:0, phase:Math.random()*6.28, slow:0, vx:0, vy:0, vz:0, airborne:false, captured:false, stun:0, hit:0, stride:0, moving:0});
   }
   function area(p,r,damage,slow=0,push=0) {
     for(const e of enemies) {
       const d=distance(e,p); if(d>r || e.hp<=0) continue;
       e.hp-=damage; e.slow=Math.max(e.slow,slow);
-      if(push && d>0.01) {e.x+=(e.x-p.x)/d*push; e.z+=(e.z-p.z)/d*push;}
+      if(push && d>0.01) {e.vx+=(e.x-p.x)/d*push*5; e.vz+=(e.z-p.z)/d*push*5; if(push>1){e.vy=Math.max(e.vy,push*2);e.airborne=true;} } if(damage>=20)e.stun=.35;
     }
   }
   function fireHit(p,big) { area(p,2.5+big*4,55+big*90); }
@@ -53,7 +53,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       const v=new THREE.Vector3(e.x-eye.x,e.y+0.9-eye.y,e.z-eye.z);
       if(v.length()>reach || Math.abs(v.dot(n))>0.9*e.scale) continue;
       const a=Math.atan2(v.dot(e2),v.dot(e1));
-      if(a>=Math.min(0,theta)-0.08 && a<=Math.max(0,theta)+0.08) e.hp-=150;
+      if(a>=Math.min(0,theta)-0.08 && a<=Math.max(0,theta)+0.08) {e.hp-=150;e.stun=.5;}
     }
   }
   function draw(dt) {
@@ -92,16 +92,41 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       const boom=blast.phase==='boom';
       if(boom&&!lastBlast) area(blast.centre,22,220,0,3);
       lastBlast=boom;
-      if(hole.phase==='open'||hole.phase==='shut') area(hole.centre,Math.max(2,hole.reach),70*dt,0,-9*dt);
-      if(twister.phase==='live') area(twister.base,9,45*dt,0.5,-3*dt);
+      for(const e of enemies){
+        e.captured=false;
+        const singular=hole.phase==='open'||hole.phase==='shut';
+        const tornado=twister.phase==='live'||twister.phase==='slam';
+        const c=singular?hole.centre:twister.base;
+        const dx=c.x-e.x,dz=c.z-e.z,d=Math.hypot(dx,dz),range=singular?Math.max(3,hole.reach):14;
+        if((singular||tornado)&&d<range){
+          const strength=.35+.65*(1-d/range), inv=1/Math.max(.5,d);
+          const targetY=singular?c.y: c.y+7+3*Math.sin(e.phase);
+          const pull=singular?25:12, spin=singular?5:19;
+          e.vx+=(dx*inv*pull-dz*inv*spin)*strength*dt;
+          e.vz+=(dz*inv*pull+dx*inv*spin)*strength*dt;
+          e.vy+=THREE.MathUtils.clamp((targetY-e.y)*5,-15,30)*dt;
+          e.captured=true;e.airborne=true;e.stun=.25;
+          e.hp-=dt*(singular?28:12);
+          if(singular&&Math.hypot(dx,dz,e.y-c.y)<Math.max(.65,hole.radius*.55))e.hp-=100*dt;
+        }
+      }
       const p=walker.feet;
       for(const e of enemies) {
         if(e.hp<=0) continue;
+        e.stun=Math.max(0,e.stun-dt);
+        if(e.airborne||e.captured||Math.hypot(e.vx,e.vz)>.25){
+          const drag=Math.exp(-dt*(e.captured?1.7:3));e.vx*=drag;e.vz*=drag;
+          e.vy=THREE.MathUtils.clamp(e.vy*Math.exp(-dt*(e.captured?1.8:.15))-(e.captured?0:18*dt),-28,18);
+          e.x+=THREE.MathUtils.clamp(e.vx,-22,22)*dt;e.z+=THREE.MathUtils.clamp(e.vz,-22,22)*dt;e.y+=e.vy*dt;
+          const floor=world.ground(e.x,e.z);
+          if(Number.isFinite(floor)&&e.y<=floor){if(e.airborne&&!e.captured&&e.vy< -5){e.hp-=Math.min(100,-e.vy*4);e.stun=.65;}e.y=floor;e.vy=0;e.airborne=e.captured;}
+          e.yaw+=dt*(e.captured?5:2);e.moving=0;continue;
+        }
         e.slow=Math.max(0,e.slow-dt);e.hit=Math.max(0,e.hit-dt);
         const dx=p.x-e.x,dz=p.z-e.z,d=Math.hypot(dx,dz);
         e.yaw=Math.atan2(dx,dz);
         let vx=0,vz=0;
-        if(d>1.1*e.scale){const speed=e.speed*(e.slow>0?.3:1);vx=dx/d*speed;vz=dz/d*speed;}
+        if(d>1.1*e.scale && e.stun<=0){const speed=e.speed*(e.slow>0?.3:1);vx=dx/d*speed;vz=dz/d*speed;}
         // Bounded local separation keeps the horde from occupying one point.
         for(const other of enemies){if(other===e||other.hp<=0)continue;const sx=e.x-other.x,sz=e.z-other.z,sd=Math.hypot(sx,sz),gap=.65*(e.scale+other.scale);if(sd>0.001&&sd<gap){const force=(1-sd/gap)*2.8;vx+=sx/sd*force;vz+=sz/sd*force;}}
         const speed=Math.hypot(vx,vz),cap=e.speed*1.2;
@@ -112,7 +137,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
         e.moving=THREE.MathUtils.damp(e.moving,Math.min(1,speed/e.speed),8,dt);
         e.stride+=dt*speed*3.4;
         e.y=world.ground(e.x,e.z);
-        if(d<1.6*e.scale && Math.abs(p.y-e.y)<2*e.scale && e.hit===0){health=Math.max(0,health-(e.type==='titan'?18:7));e.hit=1.1;}
+        if(e.stun<=0 && d<1.6*e.scale && Math.abs(p.y-e.y)<2*e.scale && e.hit===0){health=Math.max(0,health-(e.type==='titan'?18:7));e.hit=1.1;}
       }
       for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){removeVisual(enemies[i]);enemies.splice(i,1);kills++;}
     }
