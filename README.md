@@ -2,7 +2,7 @@
 
 A gesture-driven, browser-based 3D magic sandbox.
 
-> **Status:** Foundation / pre-alpha. This repository is a new, independent project; it does not include code or assets from Small Magic.
+> **Status:** First vertical slice / pre-alpha. Play Reality Collapse in the Ritual Court, an original arena.
 
 ## Vision
 
@@ -19,7 +19,7 @@ Cast cinematic spells with your hands in a reactive sandbox. The first playable 
 - Keyboard/mouse fallback works without camera access.
 - Performance overlay, cleanup, resize handling and reduced-motion settings.
 
-## Planned stack
+## Stack
 
 TypeScript, Vite, Three.js, MediaPipe Tasks Vision, Rapier 3D, and shader-based effects. WebGL2 first for compatibility; WebGPU may be explored later.
 
@@ -57,7 +57,29 @@ See [the first vertical slice plan](docs/VERTICAL_SLICE.md).
 
 ## Getting started
 
-The repository currently contains design/foundation documents. App scaffolding comes next.
+Use Node.js 24 or newer and a desktop browser with WebGL2.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite. The arena starts in keyboard and mouse mode.
+
+| Control | Action |
+| --- | --- |
+| WASD | Move |
+| Arrow keys or right mouse drag | Look around |
+| Left mouse | Aim with the pointer, hold to charge, and release to fire |
+| Space | Hold to charge a shot at the center of the view, then release |
+| R | Reset props, player position, and spell effects |
+| Enable Camera | Open the permission prompt and switch to gestures once the tracker is ready |
+
+In camera mode, hold both hands comfortably apart to calibrate. Spread them to charge, shift both hands while keeping them apart to aim, and push both hands forward when the HUD reads **Armed**. Return to the calibrated pose between casts. Use **Recalibrate** if you move relative to the camera.
+
+Camera mode requires localhost or HTTPS. The browser downloads the pinned MediaPipe WASM runtime and hand model after opt-in. Hand inference runs locally. Switching to **Keyboard / Mouse**, hiding the tab, or leaving the page stops the camera. The arena pauses in the background and resumes in manual mode.
+
+Run `npm test` for the gesture, spell, and Rapier smoke tests. See the [implementation status and manual acceptance checklist](docs/VERTICAL_SLICE.md#implementation-status).
 
 ## License
 
