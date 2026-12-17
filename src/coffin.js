@@ -8,7 +8,7 @@ const smooth = v => { v = clamp(v); return v*v*(3-2*v); };
 
 // A solid-looking void prison, readable from BOTH inside and outside.
 // Walls have a dark storm volume, moving violet filaments and white-hot structural seams.
-export function createCoffin(scene, world, air) {
+export function createCoffin(scene, world, air, fx) {
   const group = new THREE.Group();
   scene.add(group); group.visible = false;
   const own = {
@@ -21,11 +21,11 @@ export function createCoffin(scene, world, air) {
     depthWrite: false, toneMapped: false,
     uniforms: { ...own, uRoof: { value: roof ? 1 : 0 } },
     vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }
+      varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormal;
+      void main() { vUv = uv; vec4 w=modelMatrix*vec4(position,1.); vWorld=w.xyz; vNormal=normalize(mat3(modelMatrix)*normal); gl_Position = projectionMatrix * viewMatrix * w; }
     `,
     fragmentShader: AIR + /* glsl */ `
-      varying vec2 vUv;
+      varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormal;
       uniform float uAge, uReveal, uFade, uPulse, uRoof, uBreak;
       void main() {
         vec2 p = vUv;
@@ -47,6 +47,22 @@ export function createCoffin(scene, world, air) {
         float seam=exp(-E*105.), halo=exp(-E*20.);
         float crown=(1.-step(.5,uRoof))*exp(-abs(p.y-uReveal)*85.);
         float seal=smoothstep(.72,1.,uReveal);
+        // A shallow optical volume with view-dependent parallax. Layers are sampled in
+        // world space so the storm continues across the corners without UV seams.
+        vec3 ray=normalize(cameraPosition-vWorld);
+        float grazing=pow(1.-abs(dot(ray,normalize(vNormal))),2.);
+        vec3 field=vWorld*.16;
+        float volume=0., filament=0.;
+        for(int j=0;j<3;j++){
+          float layer=float(j)*.44;
+          vec3 s=field-ray*layer+vec3(t*.035,-t*.16,t*.028);
+          float f=aNoise3(s*1.7+vec3(aNoise3(s*.8)*1.9));
+          volume+=smoothstep(.39,.85,f)*.333;
+          filament+=pow(max(0.,1.-abs(f-.58)*9.),4.)*.333;
+        }
+        float frame=1.-smoothstep(.035,.10,E);
+        float bevel=exp(-abs(E-.037)*110.);
+        float curl=smoothstep(.4,.85,n)*volume;
         vec3 c=mix(vec3(.006,.001,.018),vec3(.065,.009,.18),smoothstep(.26,.78,n));
         c+=vec3(.12,.025,.52)*pow(n,2.);
         c+=vec3(.42,.06,1.2)*ridge*smoothstep(.32,.76,n);
@@ -54,15 +70,18 @@ export function createCoffin(scene, world, air) {
         c+=vec3(1.55,.48,3.4)*(ember*.55+halo*.30+crown*.45+disEdge*.8);
         c+=vec3(2.6,1.5,4.2)*(seam*.65+crown*.4)*(.8+.2*sin(t*2.));
         c+=vec3(.22,.04,.65)*uPulse*ridge;
+        c=mix(c,vec3(.012,.003,.04)+vec3(.18,.04,.63)*volume,.5);
+        c+=vec3(.28,.055,.92)*filament*(.45+grazing*.8)+vec3(.14,.015,.51)*curl;
+        c+=vec3(.95,.19,2.0)*bevel*.65+vec3(.24,.045,.78)*grazing*frame;
         // Cutaway in front of the hero: the distant interior carries the dark mass,
         // the near face remains translucent, with strong edges and soft wisps.
-        float alpha=gl_FrontFacing ? .17+.1*n+.34*halo : .82+.13*n;
+        float alpha=gl_FrontFacing ? .14+.10*volume+.58*frame : .86+.11*n;
         if(uRoof>.5){
           vec2 r=p-.5;
           float a=atan(r.y,r.x),rad=length(r);
           float spiral=pow(.5+.5*sin(a*4.+rad*37.-t*1.8+4.*n),16.);
           c+=vec3(.28,.055,.9)*spiral*pow(1.-min(1.,rad*1.4),1.7);
-          alpha=(gl_FrontFacing ? .09+.42*halo+.1*ridge : .52+.28*halo)*seal;
+          alpha=(gl_FrontFacing ? .08+.57*frame+.08*ridge : .57+.34*frame)*seal;
         }
         gl_FragColor=vec4(c,min(.98,alpha)*uFade);
 
@@ -94,6 +113,34 @@ export function createCoffin(scene, world, air) {
     group.add(core,halo); return {core,halo};
   };
   const columns = Array.from({length:4},beam), rails = Array.from({length:4},beam);
+  // Four faceted corner anchors give the prison weight and a distinctive silhouette.
+  // They rise with the walls; actual emissive cracks are painted into the sides.
+  const anchorGeo=new THREE.CylinderGeometry(.68,1.12,1,6,1);
+  const anchorMat=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,toneMapped:false,
+    uniforms:own,
+    vertexShader:`varying vec2 vUv;varying vec3 vP;void main(){vUv=uv;vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:AIR+`
+      varying vec2 vUv;varying vec3 vP;uniform float uAge,uFade,uBreak,uReveal;
+      void main(){
+        float n=aNoise3(vec3(vUv*vec2(8.,13.),uAge*.08));
+        float cut=abs(fract(vUv.x*6.+n*.42)-.5);
+        float crack=exp(-cut*78.);
+        float band=exp(-abs(vUv.y-.91)*120.)+exp(-abs(vUv.y-.08)*120.);
+        float breakup=aNoise3(vec3(vP.xz*3.,vP.y*8.+uAge*.2));
+        if(breakup<uBreak*.95)discard;
+        vec3 c=mix(vec3(.009,.003,.029),vec3(.07,.015,.18),n);
+        c+=vec3(.55,.08,1.6)*(crack*.7+band*.6);
+        c+=vec3(1.9,.8,3.0)*exp(-cut*280.)*.75;
+        gl_FragColor=vec4(c,uFade*smoothstep(0.,.28,uReveal));
+      }`
+  });
+  const anchors=Array.from({length:4},()=>{
+    const m=new THREE.Mesh(anchorGeo,anchorMat);m.renderOrder=13;group.add(m);return m;
+  });
+  // One strong point light for the enemy rigs, with the terrain lit by the game's lamp channel.
+  const light=new THREE.PointLight(0xae59ff,0,46,1.7);scene.add(light);
+  const lamp={x:0,y:0,z:0,r:43,c:[.53,.15,1.35],power:0};
   const floorBeam = {core:new THREE.Object3D(),halo:new THREE.Object3D()};
   const corners = [[-HALF,-HALF],[HALF,-HALF],[HALF,HALF],[-HALF,HALF]];
   const dummy = new THREE.Object3D(), up = new THREE.Vector3(0,1,0);
@@ -119,7 +166,7 @@ export function createCoffin(scene, world, air) {
       varying vec2 vUv;
       void main(){
         vUv=uv;vec3 p=position;
-        float k=sin(uv.y*3.14159265);
+        float k=max(0.,sin(uv.y*3.14159265));
         p.x*=.06+.94*pow(k,.65);
         p.x+=.65*k;
         vec3 center=(modelMatrix*instanceMatrix*vec4(0.,p.y,0.,1.)).xyz;
@@ -154,13 +201,32 @@ export function createCoffin(scene, world, air) {
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled=false;
     m.renderOrder=order; m.count=0; group.add(m); return m;
   }
+  // Each incoming blade originates in a small imploding aperture, not empty space.
+  const portalGeo=new THREE.PlaneGeometry(2,2);
+  const portalMat=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,toneMapped:false,
+    uniforms:{uAge:own.uAge},
+    vertexShader:`varying vec2 vUv;void main(){vUv=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 vUv;uniform float uAge;
+      void main(){
+        float r=length(vUv);if(r>1.)discard;
+        float a=atan(vUv.y,vUv.x);
+        float ring=exp(-pow((r-.71)*18.,2.));
+        float streak=pow(.5+.5*cos(a*5.-r*25.+uAge*8.),8.)*exp(-pow((r-.62)*4.,2.));
+        float hot=exp(-pow((r-.72)*65.,2.));
+        float fade=1.-smoothstep(.82,1.,r);
+        vec3 c=vec3(.008,.002,.025)+vec3(.55,.055,1.6)*(ring+streak*.5)+vec3(2.4,1.3,3.5)*hot;
+        gl_FragColor=vec4(c,fade*(.65+.3*ring));
+      }`
+  });
+  const portals=pool(portalGeo,portalMat,CAPACITY,14);
   const floorCore = pool(beamGeo,coreMat,48,12), floorHalo = pool(beamGeo,haloMat,48,11);
   const blades = pool(bladeGeo,bladeCoreMat,CAPACITY,15);
   const halos = pool(ribbonGeo,ribbonMat,CAPACITY,14);
   const flashes = pool(flashGeo,flashMat,CAPACITY,16);
   const rings = pool(ringGeo,flashMat,CAPACITY,16);
   const sparks = pool(bladeGeo,bladeCoreMat,CAPACITY*4,16);
-  const pools = [blades,halos,flashes,rings,sparks];
+  const pools = [blades,halos,flashes,rings,sparks,portals];
   // Ground seal is draped over the terrain instead of floating at the lowest corner.
   const sealGeo=new THREE.PlaneGeometry(HALF*2,HALF*2,40,40).rotateX(-Math.PI/2);
   const sealMat=new THREE.ShaderMaterial({
@@ -195,7 +261,7 @@ export function createCoffin(scene, world, air) {
   let targets=[], held=new Set(), age=0, index=0, active=false, cx=0,cz=0,base=0,height=15;
   const floorPoints = [];
   const centre=new THREE.Vector3(), eye=new THREE.Vector3(), aim=new THREE.Vector3(), shotQ=new THREE.Quaternion(), shotM=new THREE.Matrix4();
-  let shotAngle=null;
+  let shotAngle=null, collapsed=false;
   function begin(p,enemies) {
     if(active)return false;
     cx=p.x; cz=p.z;
@@ -215,7 +281,7 @@ export function createCoffin(scene, world, air) {
     }
     for(const e of caught) {base=Math.min(base,e.y);top=Math.max(top,e.y+e.scale*2);}
     base-=.45; height=Math.max(18,top-base+12);
-    group.position.set(cx,base,cz);centre.set(cx,base+height*.36,cz);shotAngle=null;
+    group.position.set(cx,base,cz);centre.set(cx,base+height*.36,cz);shotAngle=null;collapsed=false;light.position.set(cx,base+Math.min(height*.35,8),cz);lamp.x=cx;lamp.y=base+5;lamp.z=cz;lamp.power=0;
     const v=sealGeo.attributes.position;
     for(let i=0;i<v.count;i++){
       const y=world.ground(cx+v.getX(i),cz+v.getZ(i));
@@ -242,7 +308,7 @@ export function createCoffin(scene, world, air) {
       const tz=Math.abs(dz)<1e-6?Infinity:((dz>0?-HALF:HALF)-z)/-dz;
       const reach=Math.min(tx,tz);
       const y=e.y-base+e.scale;
-      return {e,angle,hit:false,
+      return {e,angle,hit:false,finished:false,restY:e.y,restX:e.x,restZ:e.z,
         at:STRIKE_START+(STRIKE_END-STRIKE_START)*(caught.length===1?0:i/(caught.length-1)),
         origin:new THREE.Vector3(x-dx*reach,Math.min(height-.4,y+2.5+2*Math.sin(angle*1.7)**2),z-dz*reach),
         end:new THREE.Vector3(x,y,z)};
@@ -253,7 +319,7 @@ export function createCoffin(scene, world, air) {
     pools.forEach(m=>m.count=0);
     return true;
   }
-  const tip=new THREE.Vector3(), tail=new THREE.Vector3(), direction=new THREE.Vector3();
+  const tip=new THREE.Vector3(), tail=new THREE.Vector3(), direction=new THREE.Vector3(), forward=new THREE.Vector3(0,0,1);
   function bladeAt(mesh,n,a,b,width) {
     direction.subVectors(b,a); const l=direction.length();
     if(l<.001)return;
@@ -266,7 +332,21 @@ export function createCoffin(scene, world, air) {
     if(!active)return;
     age+=Math.max(0,dt);
     const reveal=smooth((age-.25)/1.05), fade=1-smooth((age-5.1)/.6);
+    lamp.power=(.72+own.uPulse.value*.45)*reveal*fade;light.intensity=90*lamp.power;
     own.uBreak.value=smooth((age-4.85)/.72);
+    if(!collapsed&&age>=4.85){
+      collapsed=true;
+      if(fx){
+        // Edge disintegration rather than a flat alpha fade.
+        for(let i=0;i<96;i++){
+          const edge=i%4, a=edge*Math.PI/2, along=(i*.61803398875%1)*HALF*2-HALF;
+          const x=Math.sin(a)*HALF+Math.cos(a)*along,z=Math.cos(a)*HALF-Math.sin(a)*along;
+          const h=height*((i*.75487766)%1);
+          fx.spawn({kind:i%3===0?0:1,x:cx+x,y:base+h,z:cz+z,vx:-x*.45,vy:2+(i%5),vz:-z*.45,
+            life:.45+(i%9)*.075,size:i%3===0?[.8,.4]:[.18,.065],colour:[.75,.35,1.35],alpha:.75,drag:1.1});
+        }
+      }
+    }
     for(let i=0;i<dustCount;i++){
       const seed=dustSeeds[i], a=i*2.399963+age*(.12+.12*seed),r=HALF*(.18+.75*((i*.75487766)%1));
       dustPositions[i*3]=Math.cos(a)*r;dustPositions[i*3+1]=.4+height*.92*((seed+age*.09)%1);dustPositions[i*3+2]=Math.sin(a)*r;
@@ -276,16 +356,44 @@ export function createCoffin(scene, world, air) {
     roof.visible=reveal>.88;
     for(let i=0;i<4;i++) {
       const [x,z]=corners[i], [nx,nz]=corners[(i+1)%4];
+      anchors[i].position.set(x,height*reveal/2,z);anchors[i].scale.set(.85,Math.max(.01,height*reveal),.85);anchors[i].rotation.y=i*Math.PI/6;
       setBeam(columns[i],from.set(x,0,z),to.set(x,height*reveal,z),.14);
       setBeam(rails[i],from.set(x,height*reveal,z),to.set(nx,height*reveal,nz),.14);
     }
-    let flying=0,impacts=0,particles=0,newHits=0;
+    let flying=0,impacts=0,particles=0,newHits=0,openPortals=0,burstBudget=36;
     for(const t of targets) {
       const k=age-t.at;
+      // Slight levitation on entry, then a readable stagger before the kill.
+      if(!t.hit && t.e.hp>0){
+        const lift=.45*smooth((age-.45)/.8);
+        t.e.y=t.restY+lift;t.end.y=t.e.y-base+t.e.scale;
+      }
+      if(k>=-FLIGHT-.16 && k<.06){
+        const pulse=smooth((k+FLIGHT+.16)/.16)*(1-smooth((k+.04)/.10));
+        if(pulse>.005){
+          dummy.position.copy(t.origin).lerp(t.end,.035);
+          direction.subVectors(t.end,t.origin).normalize();
+          dummy.quaternion.setFromUnitVectors(forward,direction);
+          dummy.scale.setScalar(.28+1.05*pulse);dummy.updateMatrix();portals.setMatrixAt(openPortals++,dummy.matrix);
+        }
+      }
       if(k < -FLIGHT)continue;
       if(!t.hit && k>=0) {
-        t.hit=true;held.delete(t.e);index++;newHits++;
-        t.e.hp=0;
+        t.hit=true;index++;newHits++;
+        // Pooled particles from the original singularity renderer.
+        if(fx && burstBudget>0){
+          const n=Math.min(4,burstBudget);burstBudget-=n;
+          for(let j=0;j<n;j++){
+            const a=t.angle+j*1.57,sp=4+j*1.6;
+            fx.spawn({kind:1,x:cx+t.end.x,y:base+t.end.y,z:cz+t.end.z,vx:Math.cos(a)*sp,vy:3+j*.8,vz:Math.sin(a)*sp,life:.4+j*.09,size:[.19,.065],colour:[.85,.45,1.45],grav:3,drag:1.2});
+          }
+        }
+      }
+      if(t.hit && !t.finished){
+        const q=clamp(k/.19), push=1.4*Math.sin(q*Math.PI*.5);
+        t.e.x=t.restX+Math.cos(t.angle)*push;t.e.z=t.restZ+Math.sin(t.angle)*push;
+        t.e.y=t.restY+.45+Math.sin(q*Math.PI)*.7;t.e.stun=.4;
+        if(q>=1){t.finished=true;held.delete(t.e);t.e.hp=0;}
       }
       if(k<.09) {
         const progress=clamp(1+k/FLIGHT);
@@ -311,7 +419,7 @@ export function createCoffin(scene, world, air) {
       }
     }
     own.uPulse.value=Math.min(1,own.uPulse.value*Math.exp(-dt*9)+newHits*.12);
-    blades.count=halos.count=flying;flashes.count=rings.count=impacts;sparks.count=particles;
+    portals.count=openPortals;blades.count=halos.count=flying;flashes.count=rings.count=impacts;sparks.count=particles;
     pools.forEach(m=>m.instanceMatrix.needsUpdate=true);
     if(age>=END)reset();
   }
@@ -319,21 +427,22 @@ export function createCoffin(scene, world, air) {
     if(!active)return 0;
     const k=smooth((age-.08)/.9)*(1-smooth((age-4.75)/.8));if(k<.001)return 0;
     if(shotAngle===null){camera.getWorldDirection(eye);shotAngle=Math.atan2(-eye.x,-eye.z)+.28;}
-    const a=shotAngle+age*.095, r=54*Math.max(1,1.08/camera.aspect);
-    eye.set(cx+Math.sin(a)*r,base+height+16,cz+Math.cos(a)*r);
+    const action=smooth((age-1.35)/.9)*(1-smooth((age-4.30)/.7));
+    const a=shotAngle+age*.095, r=(54-12*action)*Math.max(1,1.08/camera.aspect);
+    eye.set(cx+Math.sin(a)*r,base+height+16-8*action,cz+Math.cos(a)*r);
     aim.copy(centre);shotQ.setFromRotationMatrix(shotM.lookAt(eye,aim,camera.up));
     camera.position.lerp(eye,k);camera.quaternion.slerp(shotQ,k);return k;
   }
   function holds(e){return active&&held.has(e);}
-  function reset(){active=false;targets=[];held.clear();group.visible=false;pools.forEach(m=>m.count=0);}
-  return {begin,update,holds,reset,get active(){return active;},get count(){return targets.length;},get strikes(){return index;},frame,centre,
+  function reset(){active=false;for(const t of targets)if(!t.finished&&t.e.hp>0){t.e.y=t.restY;t.e.x=t.restX;t.e.z=t.restZ;}targets=[];held.clear();lamp.power=0;light.intensity=0;group.visible=false;pools.forEach(m=>m.count=0);}
+  return {begin,update,holds,reset,get active(){return active;},get count(){return targets.length;},get strikes(){return index;},frame,centre,lamp,
     get dark(){return active ? .52*smooth(age/.55)*(1-smooth((age-4.8)/.9)):0;},
     get white(){return active ? .14*Math.exp(-Math.pow((age-1.36)/.1,2))+.21*Math.exp(-Math.pow((age-5.01)/.10,2)):0;},
     get shockP(){return active ? .46*(1-smooth((age-4.85)/.55))*smooth((age-4.8)/.09):0;},
     get shockR(){return 5+58*clamp((age-4.8)/.65);},
     dispose(){
-      reset();group.removeFromParent();
-      [panelGeo,beamGeo,bladeGeo,ribbonGeo,ribbonMat,sealGeo,sealMat,dustGeo,dustMat,flashGeo,ringGeo,wallMat,roofMat,coreMat,haloMat,bladeCoreMat,flashMat].forEach(r=>r.dispose());
+      reset();group.removeFromParent();light.removeFromParent();
+      [panelGeo,beamGeo,anchorGeo,anchorMat,portalGeo,portalMat,bladeGeo,ribbonGeo,ribbonMat,sealGeo,sealMat,dustGeo,dustMat,flashGeo,ringGeo,wallMat,roofMat,coreMat,haloMat,bladeCoreMat,flashMat].forEach(r=>r.dispose());
       [...pools,floorCore,floorHalo].forEach(m=>m.dispose());
     }};
 }
