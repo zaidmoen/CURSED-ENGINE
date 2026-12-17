@@ -18,7 +18,7 @@ const RISE = 1.3, SWING = 0.4, AFTER = 2.4, GO = 1.5;
 /** How the staff stands before the blow: degrees up from level, past upright. */
 const RAISED = 112;
 
-export function createGiant({ air, world, scene, fx, ruin, wizards, heard }) {
+export function createGiant({ air, world, scene, fx, ruin, wizards, heard, onImpact }) {
   const U = air.uniforms, figure = wizards?.giant?.(SCALE) ?? null, B = figure?.moment ?? { low: 0.25, high: 1.05, to: 2.25 };
   const tall = 1.8 * SCALE;
 
@@ -105,11 +105,14 @@ export function createGiant({ air, world, scene, fx, ruin, wizards, heard }) {
     return out.set(hx + fwd.x * far, Math.max(world.ground(hx + fwd.x * far, hz + fwd.z * far), world.water), hz + fwd.z * far);
   }
 
+  let automatic=false;
+  const autoFeet=V();let autoYaw=0;
   function strike() {
     hit = true; since = 0; shakeNow = 2.6; slow = 0.16; shockR = 0; shockOn = true;
     mark.copy(tip); mark.y = Math.max(world.ground(tip.x, tip.z), world.water);
     const wet = world.ground(mark.x, mark.z) < world.water;
     heard?.('giant', { what: 'hit', p: mark });
+    onImpact?.({point:mark.clone(),start:hands.clone(),forward:fwd.clone(),ultimate:automatic});
     // what stood under the length of it is crushed, from his hands to its head
     if (ruin) {
       for (let d = 6; d < LONG - BUTT - 3; d += 4) { tmp.copy(hands).addScaledVector(dirv, d); const g = world.ground(tmp.x, tmp.z); if (tmp.y - g < 15) ruin.blast(tmp.setY(Math.max(g + 1, tmp.y - 2)), 5.5, 1.9); }
@@ -137,11 +140,17 @@ export function createGiant({ air, world, scene, fx, ruin, wizards, heard }) {
     for (let i = 1; i < world.trees.length; i++) { const tr = world.trees[i]; if (Math.hypot(tr.x - mark.x, tr.z - mark.z) < 34) { tr.shake = 1; world.treeChanged(tr); } }
   }
 
-  function clear() { phase = 'idle'; t = 0; charge = 0; hit = false; shaft.visible = fan.visible = false; if (figure) figure.body.visible = false; if (shockOn) { U.uShock.value.w = 0; shockOn = false; } trail.length = 0; }
+  function clear() { automatic=false; phase = 'idle'; t = 0; charge = 0; hit = false; shaft.visible = fan.visible = false; if (figure) figure.body.visible = false; if (shockOn) { U.uShock.value.w = 0; shockOn = false; } trail.length = 0; }
 
   const api = {
     get phase() { return phase; },
     get busy() { return phase !== 'idle'; },
+    get automatic(){return automatic;},
+    beginUltimate(feet,way){
+      if(phase!=='idle'||cool>0)return false;
+      autoFeet.copy(feet);autoYaw=way;automatic=true;
+      api.hold(true,autoFeet,autoYaw,true);return phase==='rise';
+    },
     /** While he stands, whoever cast him stands where they are: they turn, and he turns. */
     get locked() { return phase === 'rise' || phase === 'held' || phase === 'strike'; },
     /** How far he is written (0 to 1), for the rim of the spell and for the caster's own arms. */
@@ -157,7 +166,8 @@ export function createGiant({ air, world, scene, fx, ruin, wizards, heard }) {
     /** Where the eye is taken to, and how much of the way (0: left where it is). */
     view,
     /** The button is down (or not): `feet` and `way` (radians) are whoever casts it. */
-    hold(down, feet, way) {
+    hold(down, feet, way, internal=false) {
+      if(automatic&&!internal)return;
       if (phase === 'idle') {
         if (!down || cool > 0) return;
         // (he is written where he will stand until he is done: behind them, on the ground there)
@@ -186,6 +196,7 @@ export function createGiant({ air, world, scene, fx, ruin, wizards, heard }) {
       viewK += (want - viewK) * Math.min(1, dt * (want ? 3.2 : 2.4));
       view.k = viewK < 0.002 ? 0 : viewK * viewK * (3 - 2 * viewK);
       if (phase === 'idle') return;
+      if(automatic&&phase==='held'&&t>=.65)api.hold(false,autoFeet,autoYaw,true);
       t += dt;
       ahead(); right.set(fwd.z, 0, -fwd.x);
       view.target.copy(base).addScaledVector(fwd, 11); view.target.y = base.y + 0.44 * tall;
