@@ -31,31 +31,34 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   Object.assign(hud.style, {position:'fixed', top:'24px', left:'24px', zIndex:'8', pointerEvents:'none', color:'#fff', background:'#10141ddd', padding:'14px 20px', border:'1px solid #65736a', font:'bold 15px system-ui', whiteSpace:'pre-line'});
   document.body.append(hud);
   const effects=[], meteors=[];
+  const ringGeo=new THREE.RingGeometry(.88,1,64), meteorGeo=new THREE.IcosahedronGeometry(1,2);
+  function visualMesh(geo,color,opacity=1){return new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending}));}
+  function bolt(a,b){if(effects.length>=100)return;const points=[];const start=new THREE.Vector3(a.x,a.y+1,a.z),end=new THREE.Vector3(b.x,b.y+1,b.z);for(let i=0;i<=12;i++){const t=i/12,p=start.clone().lerp(end,t),j=Math.sin(Math.PI*t);p.x+=(Math.random()-.5)*1.5*j;p.y+=(Math.random()-.5)*2*j;p.z+=(Math.random()-.5)*1.5*j;points.push(p);}const m=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color:0xb9e5ff,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false}));scene.add(m);effects.push({m,life:.28,max:.28,bolt:true});}
   let energy=0, ultimate='', ultimateTime=0, request='', meteorClock=0;
   function key(e){if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName||''))return;const k=e.code;if(['KeyZ','KeyX','KeyC'].includes(k)){request=k;e.preventDefault();}}
   window.addEventListener('keydown',key);
   function effect(p,r,color,life=.7){
     if(effects.length>=48)return;
-    const m=new THREE.Mesh(new THREE.SphereGeometry(1,16,12),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.65,wireframe:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+    const m=visualMesh(ringGeo,color,.85);m.rotation.x=-Math.PI/2;
     m.position.set(p.x,p.y,p.z);scene.add(m);effects.push({m,r,life,max:life});
   }
-  function clearEffects(){for(const e of effects){e.m.removeFromParent();e.m.geometry.dispose();e.m.material.dispose();}effects.length=0;meteors.length=0;}
+  function clearEffects(){for(const e of effects){e.m.removeFromParent();if(e.bolt)e.m.geometry.dispose();e.m.material.dispose();}effects.length=0;for(const m of meteors){m.mesh.removeFromParent();m.mesh.material.dispose();}meteors.length=0;}
   function tickUltimate(dt){
     if(request&&energy>=100&&ultimateTime<=0){
       energy=0;ultimate=request==='KeyZ'?'METEOR JUDGMENT':request==='KeyX'?'GRAVITY REVERSAL':'CHAIN JUDGMENT';ultimateTime=ultimate==='GRAVITY REVERSAL'?4:ultimate==='METEOR JUDGMENT'?5:1.5;meteorClock=0;
       const p=walker.feet;
       if(ultimate==='CHAIN JUDGMENT'){
         let last={x:p.x,y:p.y+1,z:p.z};const remaining=new Set(enemies.filter(e=>e.hp>0&&distance(e,p)<45));
-        for(let i=0;i<80&&remaining.size;i++){let target=null,best=Infinity;for(const e of remaining){const d=distance(e,last);if(d<best){best=d;target=e;}}if(best>18)break;remaining.delete(target);target.hp-=120+i*2;target.stun=1;target.vy=8;target.airborne=true;effect({x:target.x,y:target.y+1,z:target.z},2.5,0x88ccff,.6);last=target;}
+        for(let i=0;i<80&&remaining.size;i++){let target=null,best=Infinity;for(const e of remaining){const d=distance(e,last);if(d<best){best=d;target=e;}}if(best>18)break;remaining.delete(target);target.hp-=120+i*2;target.stun=1;target.vy=8;target.airborne=true;effect({x:target.x,y:target.y+1,z:target.z},2.5,0x88ccff,.6);bolt(last,target);last=target;}
       }
     }
     request='';
     if(ultimateTime>0){
       ultimateTime=Math.max(0,ultimateTime-dt);
-      if(ultimate==='METEOR JUDGMENT'){meteorClock-=dt;if(meteorClock<=0){meteorClock=.22;const p=walker.feet,a=Math.random()*6.283,r=5+Math.random()*23,x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r,y=world.ground(x,z);if(Number.isFinite(y)){meteors.push({x,y,z,t:.65});effect({x,y:y+18,z},2,0xff6622,.65);}}}
+      if(ultimate==='METEOR JUDGMENT'){meteorClock-=dt;if(meteorClock<=0){meteorClock=.22;const p=walker.feet,a=Math.random()*6.283,r=5+Math.random()*23,x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r,y=world.ground(x,z);if(Number.isFinite(y)){const mesh=visualMesh(meteorGeo,0xff7733);mesh.scale.set(1.1,3.2,1.1);mesh.position.set(x+6,y+24,z);scene.add(mesh);meteors.push({x,y,z,t:.65,mesh});effect({x,y:y+.08,z},9,0xff5522,.65);}}}
     }
-    for(let i=meteors.length-1;i>=0;i--){const m=meteors[i];m.t-=dt;if(m.t<=0){area(m,9,180,0,5);effect(m,12,0xff5522);meteors.splice(i,1);}}
-    for(let i=effects.length-1;i>=0;i--){const e=effects[i];e.life-=dt;if(e.life<=0){e.m.removeFromParent();e.m.geometry.dispose();e.m.material.dispose();effects.splice(i,1);}else{e.m.scale.setScalar(.2+e.r*(1-e.life/e.max));e.m.material.opacity=.65*e.life/e.max;}}
+    for(let i=meteors.length-1;i>=0;i--){const m=meteors[i];m.t-=dt;const k=Math.max(0,m.t/.65);m.mesh.position.set(m.x+6*k,m.y+24*k*k,m.z);m.mesh.rotation.y+=dt*5;if(m.t<=0){m.mesh.removeFromParent();m.mesh.material.dispose();area(m,9,180,0,5);effect({...m,y:m.y+.12},12,0xff5522);effect({...m,y:m.y+.2},7,0xffdd88,.35);meteors.splice(i,1);}}
+    for(let i=effects.length-1;i>=0;i--){const e=effects[i];e.life-=dt;if(e.life<=0){e.m.removeFromParent();if(e.bolt)e.m.geometry.dispose();e.m.material.dispose();effects.splice(i,1);}else{if(!e.bolt)e.m.scale.setScalar(.2+e.r*(1-e.life/e.max));e.m.material.opacity=.65*e.life/e.max;}}
   }
   let combo=0, comboTime=0, fusion='', fusionTime=0;
   let wave=0, health=100, kills=0, pending=0, delay=2, spawnDelay=0, age=0, lastBlast=false;
@@ -113,9 +116,9 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   function update(dt,cast) {
     if(dt>0 && health>0) {
       tickUltimate(dt);age+=dt;comboTime-=dt;if(comboTime<=0)combo=0;fusionTime=Math.max(0,fusionTime-dt);
-      if(!enemies.length && !pending) {delay-=dt;if(delay<=0){wave++;pending=Math.min(2000,50*Math.pow(1.65,wave-1)|0);delay=3;}}
+      if(!enemies.length && !pending) {delay-=dt;if(delay<=0){wave++;pending=Math.floor(Math.min(2000,50*Math.pow(1.65,wave-1)));delay=3;}}
       spawnDelay-=dt;
-      if(pending && spawnDelay<=0 && enemies.length<limit){for(let j=0;j<Math.min(8,pending,limit-enemies.length);){spawn();pending--;j++;}spawnDelay=Math.max(.035,.12*Math.pow(.85,wave-1));}
+      if(pending && spawnDelay<=0 && enemies.length<limit){const batch=Math.min(8,pending,limit-enemies.length);for(let j=0;j<batch;j++){spawn();pending--;}spawnDelay=Math.max(.035,.12*Math.pow(.85,wave-1));}
       if(cast?.pour==='frost' && cast.target){area(cast.target,cast.spread,45*dt,1.5);if(twister.phase==='live'&&distance(cast.target,twister.base)<15){fusion='ABSOLUTE ZERO';fusionTime=5;}}
       const boom=blast.phase==='boom';
       if(boom&&!lastBlast){const collapse=hole.phase==='open'||hole.phase==='shut'||hole.phase==='burst';area(blast.centre,collapse?35:22,collapse?380:220,0,collapse?7:3);if(collapse){fusion='VOID COLLAPSE';fusionTime=5;area(hole.centre,25,300,0,6);}}
@@ -176,5 +179,5 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
     draw(health>0?dt:0);
     hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length)+'\nCOMBO × '+combo+'  '+(combo>=100?'SSS':combo>=50?'S':combo>=20?'A':'')+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+energy+'%  [Z] Meteor  [X] Gravity  [C] Chain'+(ultimateTime>0?'\n'+ultimate:''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
   }
-  return {update,reset,fireHit,windHit,cutHit,dispose(){window.removeEventListener('keydown',key);clearEffects();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
+  return {update,reset,fireHit,windHit,cutHit,dispose(){window.removeEventListener('keydown',key);clearEffects();ringGeo.dispose();meteorGeo.dispose();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
 }
