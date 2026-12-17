@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AIR } from './air.js';
+import { SIGIL } from './sigil.js';
 
 const CAPACITY = 500, HALF = 18, STRIKE_START = 1.75, STRIKE_END = 4.55, FLIGHT = .24, END = 5.7;
 const clamp = v => Math.max(0, Math.min(1, v));
@@ -7,12 +8,12 @@ const smooth = v => { v = clamp(v); return v*v*(3-2*v); };
 
 // A solid-looking void prison, readable from BOTH inside and outside.
 // Walls have a dark storm volume, moving violet filaments and white-hot structural seams.
-export function createCoffin(scene, world) {
+export function createCoffin(scene, world, air) {
   const group = new THREE.Group();
   scene.add(group); group.visible = false;
   const own = {
     uAge: { value: 0 }, uReveal: { value: 0 }, uFade: { value: 1 },
-    uPulse: { value: 0 }, uRoof: { value: 0 }
+    uPulse: { value: 0 }, uRoof: { value: 0 }, uBreak: {value:0}
   };
   const panelGeo = new THREE.PlaneGeometry(1, 1);
   const makePanel = roof => new THREE.ShaderMaterial({
@@ -25,33 +26,46 @@ export function createCoffin(scene, world) {
     `,
     fragmentShader: AIR + /* glsl */ `
       varying vec2 vUv;
-      uniform float uAge, uReveal, uFade, uPulse, uRoof;
+      uniform float uAge, uReveal, uFade, uPulse, uRoof, uBreak;
       void main() {
         vec2 p = vUv;
-        if (uRoof < .5 && p.y > uReveal) discard;
-        float edgeX = min(p.x, 1.-p.x), edgeY = min(p.y,1.-p.y);
-        float edge = min(edgeX, edgeY);
-        float t = uAge;
-        float cloud = .56*aNoise3(vec3(p*vec2(5.,3.),t*.33))
-                    + .29*aNoise3(vec3(p*vec2(12.,7.),-t*.44))
-                    + .15*aNoise3(vec3(p*vec2(25.,14.),t*.71));
-        float stream = aNoise3(vec3(p*vec2(24.,3.)+vec2(cloud*3.,-t*.55),t*.24));
-        float veins = pow(max(0.,1.-abs(sin(p.x*39.+p.y*13.+cloud*13.-t*2.))),11.);
-        float arc = pow(max(0.,1.-abs(sin(p.y*25.-p.x*17.+cloud*15.+t*2.5))),20.)*smoothstep(.33,.73,stream);
-        float rib = exp(-abs(fract(p.x*8.)-.5)*55.);
-        float band = exp(-abs(p.y-.12)*54.) + exp(-abs(p.y-.88)*54.);
-        float front = (1.-step(.5,uRoof))*exp(-abs(p.y-uReveal)*42.);
-        float rim = exp(-edge*52.), core = exp(-edge*225.);
-        float glare = rim*.75 + front*1.5 + rib*.32 + band*.44;
-        vec3 col = mix(vec3(.035,.008,.085),vec3(.25,.035,.65),smoothstep(.15,.8,cloud));
-        col += vec3(.55,.035,1.45)*stream*stream;
-        col += vec3(1.1,.12,3.0)*(veins*.62+arc*.8);
-        col += vec3(.95,.22,2.6)*(glare+uPulse*.2);
-        col += vec3(2.8,1.7,4.8)*core;
-        // Back faces are seen from inside. Outside faces allow the trapped crowd to remain visible.
-        float alpha = (gl_FrontFacing ? .46 : .79) + .14*cloud + .13*rim;
-        if (uRoof > .5) alpha *= .64*smoothstep(.88,1.,uReveal);
-        gl_FragColor = vec4(col, min(.96,alpha)*uFade);
+        float t=uAge;
+        if(uRoof<.5 && p.y>uReveal) discard;
+        vec2 q=p*vec2(6.,4.);
+        // Layered turbulence with domain warping; large obsidian shapes, not a neon grid.
+        vec2 flow=vec2(aNoise3(vec3(q*.55,t*.15)),aNoise3(vec3(q*.55+13.,-t*.12)));
+        vec2 w=q+flow*2.7+vec2(0.,-t*.52);
+        float n=.54*aNoise3(vec3(w,t*.12))+.29*aNoise3(vec3(w*2.1+4.,t*.26))+.17*aNoise3(vec3(w*4.4,-t*.4));
+        float folds=aNoise3(vec3(w*vec2(1.5,.58)+n*2.4,t*.25));
+        float ridge=pow(1.-abs(2.*folds-1.),16.);
+        float thread=pow(1.-abs(2.*aNoise3(vec3(w*vec2(3.,.8),t*.42))-1.),30.);
+        float ember=smoothstep(.73,.90,aNoise3(vec3(q*8.+flow*6.,-t*.7)));
+        float dissolve=aNoise3(vec3(q*2.2,t*.18));
+        if(dissolve<uBreak*.97) discard;
+        float disEdge=exp(-abs(dissolve-uBreak*.97)*48.)*smoothstep(.01,.1,uBreak);
+        float E=min(min(p.x,1.-p.x),min(p.y,1.-p.y));
+        float seam=exp(-E*105.), halo=exp(-E*20.);
+        float crown=(1.-step(.5,uRoof))*exp(-abs(p.y-uReveal)*85.);
+        float seal=smoothstep(.72,1.,uReveal);
+        vec3 c=mix(vec3(.006,.001,.018),vec3(.065,.009,.18),smoothstep(.26,.78,n));
+        c+=vec3(.12,.025,.52)*pow(n,2.);
+        c+=vec3(.42,.06,1.2)*ridge*smoothstep(.32,.76,n);
+        c+=vec3(.55,.13,1.8)*thread*smoothstep(.48,.77,n);
+        c+=vec3(1.55,.48,3.4)*(ember*.55+halo*.30+crown*.45+disEdge*.8);
+        c+=vec3(2.6,1.5,4.2)*(seam*.65+crown*.4)*(.8+.2*sin(t*2.));
+        c+=vec3(.22,.04,.65)*uPulse*ridge;
+        // Cutaway in front of the hero: the distant interior carries the dark mass,
+        // the near face remains translucent, with strong edges and soft wisps.
+        float alpha=gl_FrontFacing ? .17+.1*n+.34*halo : .82+.13*n;
+        if(uRoof>.5){
+          vec2 r=p-.5;
+          float a=atan(r.y,r.x),rad=length(r);
+          float spiral=pow(.5+.5*sin(a*4.+rad*37.-t*1.8+4.*n),16.);
+          c+=vec3(.28,.055,.9)*spiral*pow(1.-min(1.,rad*1.4),1.7);
+          alpha=(gl_FrontFacing ? .09+.42*halo+.1*ridge : .52+.28*halo)*seal;
+        }
+        gl_FragColor=vec4(c,min(.98,alpha)*uFade);
+
       }
     `
   });
@@ -68,10 +82,10 @@ export function createCoffin(scene, world) {
   // Actual 3D beams rather than relying on an almost invisible shader outline.
   const beamGeo = new THREE.BoxGeometry(1,1,1);
   const coreMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(1.9,.55,3.8), transparent: true, depthWrite: false, toneMapped: false
+    color: new THREE.Color(.62,.16,1.7), transparent: true, depthWrite: false, toneMapped: false
   });
   const haloMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(.95,.08,2.4), transparent: true, depthWrite: false,
+    color: new THREE.Color(.37,.045,1.4), transparent: true, depthWrite: false,
     blending: THREE.AdditiveBlending, toneMapped: false, opacity: .24
   });
   const beam = () => {
@@ -90,17 +104,43 @@ export function createCoffin(scene, world) {
     b.core.quaternion.setFromUnitVectors(up,delta.normalize());
     b.core.scale.set(w,Math.max(.01,l),w);
     b.halo.position.copy(b.core.position); b.halo.quaternion.copy(b.core.quaternion);
-    b.halo.scale.set(w*3.2,Math.max(.01,l),w*3.2);
+    b.halo.scale.set(w*2.6,Math.max(.01,l),w*2.6);
   };
 
   // A long tapered energy blade with a bright core and a larger violet sheath.
-  const bladeGeo = new THREE.CylinderGeometry(0,1,1,4,1);
+  const bladeGeo = new THREE.CylinderGeometry(0,1,1,12,1);
+  // Shaped, tapered energy ribbon: luminous centre, transparent violet edge.
+  const ribbonGeo = new THREE.PlaneGeometry(2,1,1,20);
+  const ribbonMat = new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
+    blending:THREE.AdditiveBlending,toneMapped:false,
+    uniforms:{uAge:own.uAge},
+    vertexShader:`
+      varying vec2 vUv;
+      void main(){
+        vUv=uv;vec3 p=position;
+        float k=sin(uv.y*3.14159265);
+        p.x*=.06+.94*pow(k,.65);
+        p.x+=.65*k;
+        vec3 center=(modelMatrix*instanceMatrix*vec4(0.,p.y,0.,1.)).xyz;
+        vec3 axis=(modelMatrix*instanceMatrix*vec4(0.,1.,0.,0.)).xyz;
+        vec3 side=cross(normalize(axis),normalize(cameraPosition-center));
+        if(length(side)<.001)side=vec3(1.,0.,0.);
+        float width=length((modelMatrix*instanceMatrix*vec4(1.,0.,0.,0.)).xyz);
+        gl_Position=projectionMatrix*viewMatrix*vec4(center+normalize(side)*p.x*width,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 vUv; uniform float uAge;
+      void main(){
+        float x=abs(vUv.x-.5)*2.,y=vUv.y;
+        float fall=pow(max(0.,sin(y*3.14159265)),.45);
+        float core=exp(-x*x*44.), glow=exp(-x*x*5.);
+        vec3 c=vec3(.62,.06,2.2)*glow+vec3(2.7,2.2,4.0)*core;
+        gl_FragColor=vec4(c,fall*glow*(.75+.25*sin(y*38.-uAge*14.)));
+      }`
+  });
   const bladeCoreMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(3.5,2.2,5),transparent:true,depthWrite:false,toneMapped:false,
-    blending:THREE.AdditiveBlending
-  });
-  const bladeHaloMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(1.7,.12,4.8),transparent:true,opacity:.65,depthWrite:false,toneMapped:false,
     blending:THREE.AdditiveBlending
   });
   const flashGeo = new THREE.SphereGeometry(1,8,5);
@@ -116,13 +156,46 @@ export function createCoffin(scene, world) {
   }
   const floorCore = pool(beamGeo,coreMat,48,12), floorHalo = pool(beamGeo,haloMat,48,11);
   const blades = pool(bladeGeo,bladeCoreMat,CAPACITY,15);
-  const halos = pool(bladeGeo,bladeHaloMat,CAPACITY,14);
+  const halos = pool(ribbonGeo,ribbonMat,CAPACITY,14);
   const flashes = pool(flashGeo,flashMat,CAPACITY,16);
   const rings = pool(ringGeo,flashMat,CAPACITY,16);
   const sparks = pool(bladeGeo,bladeCoreMat,CAPACITY*4,16);
   const pools = [blades,halos,flashes,rings,sparks];
+  // Ground seal is draped over the terrain instead of floating at the lowest corner.
+  const sealGeo=new THREE.PlaneGeometry(HALF*2,HALF*2,40,40).rotateX(-Math.PI/2);
+  const sealMat=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,toneMapped:false,
+    uniforms:{...own,tRunes:air?.uniforms.tRunes ?? {value:null}},
+    vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`
+      varying vec2 vUv; uniform sampler2D tRunes;uniform float uAge,uReveal,uFade,uBreak;
+      `+SIGIL+`
+      void main(){
+        vec2 p=vUv*2.-1.;float d=max(abs(p.x),abs(p.y));
+        float px=max(length(fwidth(p)),.001);
+        float lines=sgLine(abs(d-.96),.012,px)+sgLine(abs(d-.87),.006,px);
+        lines+=sigil(p*1.13,4.,uAge*.22,min(1.,uAge*.9),px)*.85;
+        float a=atan(p.y,p.x);
+        float flow=exp(-abs(d-(fract(uAge*.42)))*64.)*.22;
+        float k=(lines+flow)*smoothstep(0.,.4,uAge)*(1.-uBreak);
+        gl_FragColor=vec4(vec3(.8,.19,2.6)*k+vec3(1.4,.8,2.2)*max(0.,lines-.75)*uFade,clamp(k*uFade,0.,1.));
+      }`
+  });
+  const seal=new THREE.Mesh(sealGeo,sealMat);seal.renderOrder=8;seal.frustumCulled=false;group.add(seal);
+  // Suspended dust: sparse, slow particles give scale and depth without covering the horde.
+  const dustCount=240,dustPositions=new Float32Array(dustCount*3),dustSeeds=new Float32Array(dustCount);
+  for(let i=0;i<dustCount;i++)dustSeeds[i]=(i*.61803398875)%1;
+  const dustGeo=new THREE.BufferGeometry();dustGeo.setAttribute('position',new THREE.BufferAttribute(dustPositions,3).setUsage(THREE.DynamicDrawUsage));dustGeo.setAttribute('aSeed',new THREE.BufferAttribute(dustSeeds,1));
+  const dustMat=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,uniforms:{...own},
+    vertexShader:`attribute float aSeed;varying float vSeed;uniform float uAge;void main(){vSeed=aSeed;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp((45.+28.*aSeed)/max(1.,-mv.z),1.2,5.);}`,
+    fragmentShader:`varying float vSeed;uniform float uFade,uReveal,uAge;void main(){float d=length(gl_PointCoord-.5)*2.;float a=exp(-d*d*6.)*uFade*uReveal*(.35+.65*pow(.5+.5*sin(uAge*2.+vSeed*60.),3.));gl_FragColor=vec4(mix(vec3(.23,.04,.8),vec3(.8,.4,1.7),vSeed),a);}`
+  });
+  const dust=new THREE.Points(dustGeo,dustMat);dust.frustumCulled=false;dust.renderOrder=13;group.add(dust);
   let targets=[], held=new Set(), age=0, index=0, active=false, cx=0,cz=0,base=0,height=15;
   const floorPoints = [];
+  const centre=new THREE.Vector3(), eye=new THREE.Vector3(), aim=new THREE.Vector3(), shotQ=new THREE.Quaternion(), shotM=new THREE.Matrix4();
+  let shotAngle=null;
   function begin(p,enemies) {
     if(active)return false;
     cx=p.x; cz=p.z;
@@ -142,7 +215,13 @@ export function createCoffin(scene, world) {
     }
     for(const e of caught) {base=Math.min(base,e.y);top=Math.max(top,e.y+e.scale*2);}
     base-=.45; height=Math.max(18,top-base+12);
-    group.position.set(cx,base,cz);
+    group.position.set(cx,base,cz);centre.set(cx,base+height*.36,cz);shotAngle=null;
+    const v=sealGeo.attributes.position;
+    for(let i=0;i<v.count;i++){
+      const y=world.ground(cx+v.getX(i),cz+v.getZ(i));
+      v.setY(i,(Number.isFinite(y)?y:base)-base+.12);
+    }
+    v.needsUpdate=true;
     walls.forEach((m,i)=>{
       const a=i*Math.PI/2; m.position.set(Math.sin(a)*HALF,height/2,Math.cos(a)*HALF);
       m.scale.set(HALF*2,height,1);
@@ -169,7 +248,7 @@ export function createCoffin(scene, world) {
         end:new THREE.Vector3(x,y,z)};
     });
     held=new Set(caught);age=0;index=0;active=true;group.visible=true;
-    own.uAge.value=0;own.uReveal.value=0;own.uFade.value=1;own.uPulse.value=0;
+    own.uAge.value=0;own.uReveal.value=0;own.uFade.value=1;own.uPulse.value=0;own.uBreak.value=0;
     coreMat.opacity=0;haloMat.opacity=0;roof.visible=false;
     pools.forEach(m=>m.count=0);
     return true;
@@ -186,14 +265,19 @@ export function createCoffin(scene, world) {
   function update(dt) {
     if(!active)return;
     age+=Math.max(0,dt);
-    const reveal=smooth((age-.15)/1.12), fade=1-smooth((age-4.95)/.75);
+    const reveal=smooth((age-.25)/1.05), fade=1-smooth((age-5.1)/.6);
+    own.uBreak.value=smooth((age-4.85)/.72);
+    for(let i=0;i<dustCount;i++){
+      const seed=dustSeeds[i], a=i*2.399963+age*(.12+.12*seed),r=HALF*(.18+.75*((i*.75487766)%1));
+      dustPositions[i*3]=Math.cos(a)*r;dustPositions[i*3+1]=.4+height*.92*((seed+age*.09)%1);dustPositions[i*3+2]=Math.sin(a)*r;
+    }dustGeo.attributes.position.needsUpdate=true;
     own.uAge.value=age;own.uReveal.value=reveal;own.uFade.value=fade;
-    coreMat.opacity=fade*smooth(age/.18);haloMat.opacity=.3*coreMat.opacity;
+    coreMat.opacity=fade*smooth(age/.18)*(1-own.uBreak.value);haloMat.opacity=.23*coreMat.opacity;
     roof.visible=reveal>.88;
     for(let i=0;i<4;i++) {
       const [x,z]=corners[i], [nx,nz]=corners[(i+1)%4];
-      setBeam(columns[i],from.set(x,0,z),to.set(x,height*reveal,z),.23);
-      setBeam(rails[i],from.set(x,height*reveal,z),to.set(nx,height*reveal,nz),.24);
+      setBeam(columns[i],from.set(x,0,z),to.set(x,height*reveal,z),.14);
+      setBeam(rails[i],from.set(x,height*reveal,z),to.set(nx,height*reveal,nz),.14);
     }
     let flying=0,impacts=0,particles=0,newHits=0;
     for(const t of targets) {
@@ -209,12 +293,12 @@ export function createCoffin(scene, world) {
         tail.copy(t.origin).lerp(t.end,Math.max(0,progress-.48));
         if(tip.distanceToSquared(tail)>.0001) {
           const w=.16*(1-.6*smooth(k/.09));
-          bladeAt(blades,flying,tail,tip,w);bladeAt(halos,flying,tail,tip,w*2.8);flying++;
+          bladeAt(blades,flying,tail,tip,w);bladeAt(halos,flying,tail,tip,w*4.5);flying++;
         }
       }
       if(k>=0&&k<.48) {
-        const q=k/.48, s=(1-q)*(1-q), radius=.35+2.5*q;
-        dummy.position.copy(t.end);dummy.quaternion.identity();dummy.scale.setScalar(.15+1.0*s);
+        const q=k/.48, s=(1-q)*(1-q), radius=.15+1.55*q;
+        dummy.position.copy(t.end);dummy.quaternion.identity();dummy.scale.setScalar(.06+.45*s);
         dummy.updateMatrix();flashes.setMatrixAt(impacts,dummy.matrix);
         dummy.rotation.set(t.angle*.7,t.angle,0);dummy.scale.set(radius,radius,Math.max(.02,s));
         dummy.updateMatrix();rings.setMatrixAt(impacts,dummy.matrix);impacts++;
@@ -231,12 +315,25 @@ export function createCoffin(scene, world) {
     pools.forEach(m=>m.instanceMatrix.needsUpdate=true);
     if(age>=END)reset();
   }
+  function frame(camera) {
+    if(!active)return 0;
+    const k=smooth((age-.08)/.9)*(1-smooth((age-4.75)/.8));if(k<.001)return 0;
+    if(shotAngle===null){camera.getWorldDirection(eye);shotAngle=Math.atan2(-eye.x,-eye.z)+.28;}
+    const a=shotAngle+age*.095, r=54*Math.max(1,1.08/camera.aspect);
+    eye.set(cx+Math.sin(a)*r,base+height+16,cz+Math.cos(a)*r);
+    aim.copy(centre);shotQ.setFromRotationMatrix(shotM.lookAt(eye,aim,camera.up));
+    camera.position.lerp(eye,k);camera.quaternion.slerp(shotQ,k);return k;
+  }
   function holds(e){return active&&held.has(e);}
   function reset(){active=false;targets=[];held.clear();group.visible=false;pools.forEach(m=>m.count=0);}
-  return {begin,update,holds,reset,get active(){return active;},get count(){return targets.length;},get strikes(){return index;},
+  return {begin,update,holds,reset,get active(){return active;},get count(){return targets.length;},get strikes(){return index;},frame,centre,
+    get dark(){return active ? .52*smooth(age/.55)*(1-smooth((age-4.8)/.9)):0;},
+    get white(){return active ? .14*Math.exp(-Math.pow((age-1.36)/.1,2))+.21*Math.exp(-Math.pow((age-5.01)/.10,2)):0;},
+    get shockP(){return active ? .46*(1-smooth((age-4.85)/.55))*smooth((age-4.8)/.09):0;},
+    get shockR(){return 5+58*clamp((age-4.8)/.65);},
     dispose(){
       reset();group.removeFromParent();
-      [panelGeo,beamGeo,bladeGeo,flashGeo,ringGeo,wallMat,roofMat,coreMat,haloMat,bladeCoreMat,bladeHaloMat,flashMat].forEach(r=>r.dispose());
+      [panelGeo,beamGeo,bladeGeo,ribbonGeo,ribbonMat,sealGeo,sealMat,dustGeo,dustMat,flashGeo,ringGeo,wallMat,roofMat,coreMat,haloMat,bladeCoreMat,flashMat].forEach(r=>r.dispose());
       [...pools,floorCore,floorHalo].forEach(m=>m.dispose());
     }};
 }
