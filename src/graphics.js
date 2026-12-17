@@ -24,7 +24,7 @@ export function graphicsOptions(query, fixed) {
     get ratio() { return fixed ? 1 : Math.min(devicePixelRatio, preset.ratio) * scale; },
     get density() { return preset.particles * scale; },
     sample(seconds, fx, renderer) {
-      if (!(seconds > 0 && seconds < 0.25)) return false;
+      if (!(seconds > 0)) return false;
       elapsed += seconds;
       frames++;
       if (elapsed < 1.5) return false;
@@ -36,9 +36,9 @@ export function graphicsOptions(query, fixed) {
       if (!adaptive) return false;
       fast = fps > 57 ? fast + 1 : 0;
       const before = scale;
-      if (fps < 47) scale = Math.max(0.7, scale - 0.1);
+      if (fps < 47) scale = Math.max(0.7, Math.round((scale - 0.1) * 20) / 20);
       if (fast >= 3) {
-        scale = Math.min(1, scale + 0.05);
+        scale = Math.min(1, Math.round((scale + 0.05) * 20) / 20);
         fast = 0;
       }
       return before !== scale;

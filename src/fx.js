@@ -9,7 +9,8 @@
 //   4 a leaf, a petal, a blade of grass torn loose, turning as it falls;
 //   5 a streak: a line of moving air;
 //   6 a glow: light with no edge, for what a fire throws round itself;
-//   7 a rune, adrift.
+//   7 a rune, adrift;
+//   8 a mineral chip, 9 a wood splinter.
 // Light (0, 1, 3, 5) is added to what is behind it; smoke and leaves (2, 4) cover it.
 import * as THREE from 'three';
 import { AIR } from './air.js';

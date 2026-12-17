@@ -231,6 +231,14 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
   pC += cutSeam(vWorld);
   // (a face the Cleave cut glows hot, and cools: it goes with the piece, wherever it is thrown)
   if (dot(vCut.xyz, vCut.xyz) > 0.5) { float cf = (pCap ? 1.0 : pClipped ? 0.0 : smoothstep(0.5, 0.92, dot(vNl, vCut.xyz))) * exp(-max(uNow - vCut.w, 0.0) / 1.4); pC += mix(vec3(2.6, 0.75, 0.12), vec3(3.4, 2.4, 0.9), pCap ? 0.8 : smoothstep(0.0, 0.035, pEdge)) * cf; }
+  // A delayed cooling front propagates over the exposed face in piece-local space.
+  if (pCap && dot(vCut.xyz, vCut.xyz) > 0.5) {
+    float cutAge = uNow - vCut.w;
+    float arrival = 0.12 + 0.28 * patina + 0.15 * vSeed.z;
+    float seam = abs(aNoise(uv * 5.0 + vSeed.xy * 19.0) - 0.48);
+    float front = exp(-9.0 * abs(cutAge - arrival));
+    pC += vec3(1.8, 0.39, 0.04) * front * exp(-36.0 * seam);
+  }
   gl_FragColor = vec4(air(pC, vWorld), 1.0);`,
   });
   const dress = (mesh, list, spare = 0) => {

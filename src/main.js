@@ -173,6 +173,7 @@ addEventListener('pagehide', event => {
   post.dispose();
   fx.dispose();
   blast.dispose();
+  renderer.dispose();
 });
 const hole = createHole({ air, world, fx, fire, ruin, scene });
 const twister = createTwister({ air, world, fx, fire, ruin, scene });

@@ -13,7 +13,7 @@ export function createPage(renderer, graphics) {
   const scene = new THREE.WebGLRenderTarget(size.x, size.y, { samples: graphics.samples, type: THREE.HalfFloatType, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
   scene.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType);
   const print = new THREE.ShaderMaterial({
-    defines: { CONTACT_SHADE: graphics.rays >= 18 ? 1 : 0 },
+    defines: { EDGE_AA: graphics.samples === 0 ? 1 : 0, CONTACT_SHADE: graphics.rays >= 18 ? 1 : 0 },
     glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
     uniforms: {
       uLens: { value: new THREE.Vector4() },
@@ -187,6 +187,16 @@ export function createPage(renderer, graphics) {
           if (linearDepth(bent) >= eyeZ * 0.94) at = bent;
         }
         vec3 c = textureLod(tDrawn, at, cLod).rgb;
+        #if EDGE_AA
+          // On the single-sample preset, soften high-contrast subpixel edges.
+          vec2 halfTexel = 0.5 / uSize;
+          vec3 nw = textureLod(tDrawn, at - halfTexel, cLod).rgb;
+          vec3 se = textureLod(tDrawn, at + halfTexel, cLod).rgb;
+          vec3 ne = textureLod(tDrawn, at + vec2(halfTexel.x, -halfTexel.y), cLod).rgb;
+          vec3 sw = textureLod(tDrawn, at + vec2(-halfTexel.x, halfTexel.y), cLod).rgb;
+          float contrast = length(nw - se) + length(ne - sw);
+          c = mix(c, 0.25 * (nw + se + ne + sw), 0.42 * smoothstep(0.14, 0.65, contrast));
+        #endif
         #if CONTACT_SHADE
           if (eyeZ > 0.4 && eyeZ < 65.0 && hdep > 0.011) {
             float occ = 0.0;
