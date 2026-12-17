@@ -174,7 +174,7 @@ export function createPage(renderer, graphics) {
         }
         // (in the dark of the instant the picture itself is knocked about: each beat it is somewhere else, and a
         // little nearer or further)
-        if (uCutFx.x > 2.5 && uCutFx.x < 3.5) { float jf = floor(uCutStep.x); at += (vec2(hash(vec2(jf, 1.0)), hash(vec2(jf, 2.0))) - 0.5) * vec2(0.016, 0.012); at = 0.5 + (at - 0.5) * (1.0 - 0.03 * hash(vec2(jf, 3.0))); }
+        if (uLens.w > 0.0 && uCutFx.x > 2.5 && uCutFx.x < 3.5) { float jf = floor(uCutStep.x); at += (vec2(hash(vec2(jf, 1.0)), hash(vec2(jf, 2.0))) - 0.5) * vec2(0.016, 0.012); at = 0.5 + (at - 0.5) * (1.0 - 0.03 * hash(vec2(jf, 3.0))); }
         at = clamp(at, vec2(0.002), vec2(0.998));
         float cLod = cEdge * cFocus * 2.4;
         float eyeZ = linearDepth(at);
@@ -409,10 +409,10 @@ export function createPage(renderer, graphics) {
       v.copy(place).project(camera);
       if (power <= 0 || v.z > 1 || v.z < -1) { u.w = 0; b.z = 0; return; }
       const k = 1 / (2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(camera.position.distanceTo(place), 1));
-      u.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, radius * 1.6 * k, power); b.set(radius * k, v.z * 0.5 + 0.5, pull, 0);
+      u.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, radius * 1.6 * k, power); b.set(radius * k, v.z * 0.5 + 0.5, graphics.reduced ? 0 : pull, 0);
       print.uniforms.uHoleC.value.set(camera.near, camera.far, radius, -v.copy(place).applyMatrix4(camera.matrixWorldInverse).z);
     },
-    set ink(v) { print.uniforms.uInk.value = v; },
+    set ink(v) { print.uniforms.uInk.value = graphics.reduced ? 0 : v; },
     /** The Cleave (cleave.js → post): its line on the screen, which beat of its instant, the ring as it is let go, the colours parting, and its rings. */
     cleave(o) {
       const u = print.uniforms;
@@ -428,14 +428,14 @@ export function createPage(renderer, graphics) {
       u.uCutStep.value.set(o.frame, o.circle, o.D ?? 20, o.split);
       if (o.age > 0 && o.camera) { u.uCutInvVP.value.multiplyMatrices(o.camera.matrixWorld, o.camera.projectionMatrixInverse); u.uCutCam.value.copy(o.camera.position); }
     },
-    set white(v) { print.uniforms.uWhite.value = v; },
+    set white(v) { print.uniforms.uWhite.value = graphics.reduced ? Math.min(v, 0.2) : v; },
     set blaze(v) { print.uniforms.uBlaze.value = v; },
     /** The ring a blast sends out, as the eye sees it: round a place in the world, so far out, so strong. */
     shock(camera, place, radius, power) {
       const u = print.uniforms.uShock.value, d = camera.position.distanceTo(place);
       v.copy(place).project(camera);
       if (v.z > 1 || v.z < -1) { u.w = 0; return; }
-      u.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, radius / (2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(d, 1)), power);
+      u.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, radius / (2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(d, 1)), graphics.reduced ? 0 : power);
     },
     resize() {
       renderer.getDrawingBufferSize(size);

@@ -64,6 +64,35 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
   for (let guard = 0; !s.settle(6) && guard < 1200; guard++) { if (guard % 6 === 0) say?.('Raising the walls'); await sleep(1); }
   // (every weld that has broken, in the order they went: the spell of time makes them again, last first)
   const breaks = s.order;
+  const chipColours = Object.fromEntries(Object.entries(MATS).map(([name, mat]) =>
+    [name, new THREE.Color(mat.dust).toArray()]));
+
+  function spall(k, dx, dy, dz, speed, intensity) {
+    const mat = s.pieces[ids[k]].mat;
+    const timber = mat === 'timber' || mat === 'board';
+    const colour = chipColours[mat];
+    const x = pos[k * 3], y = pos[k * 3 + 2], z = -pos[k * 3 + 1];
+    const lift = Math.min(7, speed * 0.42);
+    const count = 1 + Math.floor(4 * intensity);
+    for (let j = 0; j < count; j++) {
+      // Stable offsets leave the random sequence for physical impulses alone.
+      const seed = ((k * 53 + j * 29) % 101) / 101;
+      const angle = seed * Math.PI * 2;
+      const width = timber ? 0.16 : 0.095;
+      fx.spawn({
+        kind: timber ? 9 : 8, x, y, z, seed, colour,
+        vx: dx * lift + Math.cos(angle) * 2, vz: -dy * lift + Math.sin(angle) * 2,
+        vy: dz * lift + 1.2 + seed * 3, grav: -9.8, drag: 0.72,
+        rot: angle, spin: 19 * (seed - 0.5), size: width * (0.65 + seed), life: 0.65 + seed,
+      });
+    }
+    fx.spawn({
+      kind: 2, x, y, z, seed: 0.5, colour, rot: k * 1.71,
+      vx: dx * lift * 0.5, vz: -dy * lift * 0.5, vy: 0.7 + intensity,
+      size: [0.25, 0.85 + 1.8 * intensity], alpha: timber ? 0.17 : 0.33,
+      drag: 1.6, wind: 0.12, life: 1.3 + intensity,
+    });
+  }
   world.onBreak((joint) => {
     const i = s.markBroken(joint);
     // (a puff of dust where a joint in masonry lets go, now and then)
@@ -842,6 +871,10 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
         const dx = pos[k * 3] - c[0], dy = pos[k * 3 + 1] - c[1], dz = pos[k * 3 + 2] - c[2] + 0.3, d = Math.hypot(dx, dy, dz);
         if (d > radius) continue;
         const f = 1 - d / radius, mass = s.mass[ids[k]], v = (power * 12 * Math.pow(f, 1.5)) / Math.max(d, 0.3);
+        if (fx && f > 0.18 && reached < 192 && (reached < 12 || reached % 4 === 0)) {
+          const inv = 1 / Math.max(d, 0.3);
+          spall(k, dx * inv, dy * inv, dz * inv, d * v, f);
+        }
         if (f > 0.42) s.release(ids[k]);
         body.applyImpulse([dx * v * mass, dy * v * mass, dz * v * mass]);
         body.applyAngularImpulse([(Math.random() - 0.5) * mass * f, (Math.random() - 0.5) * mass * f, (Math.random() - 0.5) * mass * f]);

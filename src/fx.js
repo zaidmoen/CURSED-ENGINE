@@ -78,6 +78,14 @@ const SOFT = AIR + /* glsl */ `
       a = (1.0 - smoothstep(0.3 - 0.25 * life, 1.0, r + (n - 0.5) * (0.6 + 0.6 * life))) * smoothstep(0.0, 0.1, life) * (1.0 - smoothstep(0.4, 1.0, life)) * vCol.a;
       // lit from above by the sun, blue underneath
       col = vCol.rgb * (uSunCol * (0.35 + 0.5 * smoothstep(-0.6, 0.8, vC.y + (n - 0.5))) + uSkyCol * 0.7) + lamps(vP) * 0.2 * (1.0 - smoothstep(-0.9, 0.8, vC.y));
+    } else if (kind > 7.5) {
+      // Chipped stone and long timber splinters tumble without adding solver bodies.
+      vec2 face = vec2(vC.x * (kind > 8.5 ? 3.4 : 1.1), vC.y);
+      float bevel = max(abs(face.x + 0.23 * face.y), abs(face.y - 0.12 * face.x));
+      float edge = max(bevel, abs(face.x - face.y * 0.72) * 0.84);
+      a = (1.0 - smoothstep(0.78, 0.88, edge)) * (1.0 - smoothstep(0.64, 1.0, life)) * vCol.a;
+      float shade = 0.55 + 0.4 * sin(seed * 42.0 + life * 17.0);
+      col = vCol.rgb * (uSkyCol + uSunCol * (shade + step(0.62, bevel) * 0.32) + lamps(vP));
     } else {
       // a leaf: pointed at both ends, seen now flat and now edge-on as it turns
       float flip = 0.25 + 0.75 * abs(sin(life * 9.0 + seed * 20.0));
@@ -119,7 +127,7 @@ class Pool {
     this.life[i] = 0; this.max[i] = o.life ?? 1;
     const s = o.size ?? 0.3; this.size.set(Array.isArray(s) ? s : [s, s], i * 2);
     const c = o.colour ?? [1, 1, 1]; this.col.set([c[0], c[1], c[2], o.alpha ?? 1], i * 4);
-    this.kind[i] = o.kind ?? 0; this.seed[i] = Math.random();
+    this.kind[i] = o.kind ?? 0; this.seed[i] = o.seed ?? Math.random();
     this.rot.set([o.rot ?? (Math.random() - 0.5) * 0.6, o.spin ?? 0], i * 2);
     this.drag[i] = o.drag ?? 0; this.grav[i] = o.grav ?? 0; this.wind[i] = o.wind ?? 0;
   }
@@ -181,7 +189,7 @@ class Pool {
       if (view) {
         const bound = view.bound;
         bound.center.fromArray(p, a);
-        bound.radius = radius * 3 + 2;
+        bound.radius = kind[i] === 5 ? radius * (Math.max(10, Math.abs(rot[i * 2])) + 8) : radius * 4.2;
         const distance = view.eye.distanceTo(bound.center);
         const lod = THREE.MathUtils.smoothstep(distance, 18, 105);
         if (!view.frustum.intersectsSphere(bound) ||
@@ -233,7 +241,7 @@ export function createFx(air) {
     attract: null,
     get count() { return light.n + soft.n + gale.n; },
     /** One mark. kind: see the head of this file. */
-    spawn(o) { (o.quick ? gale : o.kind === 2 || o.kind === 4 ? soft : light).add(o); },
+    spawn(o) { (o.quick ? gale : o.kind === 2 || o.kind === 4 || o.kind >= 8 ? soft : light).add(o); },
     /** dt: the world's time. quick: the time for what was spawned `quick` (the same, unless something has slowed the world that does not slow them). */
     update(dt, quick = dt) { const w = U.uWind.value; light.update(dt, w.x * w.z * 6, w.y * w.z * 6, this.attract); soft.update(dt, w.x * w.z * 6, w.y * w.z * 6, this.attract); gale.update(quick, w.x * w.z * 6, w.y * w.z * 6, this.attract); },
   };

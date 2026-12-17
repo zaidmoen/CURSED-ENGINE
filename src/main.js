@@ -210,7 +210,9 @@ if (duel) { document.getElementById('spells').hidden = true; const h = document.
 const clock = { pace: 1 };
 let padCast = false;
 let free = null;
-let shaking = 0;
+let shaking = 0, lensOffset = 0, impactHold = 0;
+const impactDirection = new THREE.Vector3();
+const inverseEye = new THREE.Quaternion();
 const blastAt = new THREE.Vector3(), behind = new THREE.Vector3(), anchor = new THREE.Vector3(), eyeAt = { position: new THREE.Vector3() };
 // The sandbox put back as it was: the buildings raised again, every tree standing, the ground unburnt and unfrozen,
 // the earth untorn, no fire anywhere, nothing in the air. Whoever plays stays where they stand. (R, or the top button held.)
@@ -222,6 +224,7 @@ function resetMeadow() {
   if (!spells || duel) return;
   if (resetTip) { resetTip.classList.add('done'); setTimeout(() => resetTip.classList.remove('done'), 450); }
   spells.reset();
+  impactHold = lensOffset = 0;
   time.forget();
   // (the ground first, filled where it was dug: then what stands on it is put back)
   world.unbare(0);
@@ -273,7 +276,14 @@ function tick(dt) {
   // (and the Cleave stops it for its instant)
   const pace = clock.pace * blast.pace * hole.pace * time.pace * (cleave?.pace ?? 1) * (giant?.pace ?? 1), back = time.back;
   // (a singularity opens the eye wider)
-  const fovNow = world.fov + hole.fov + (duel?.fov ?? 0) + (cleave?.fov ?? 0) + (giant?.fov ?? 0) + (duel ? 0 : 9 * Math.sin(Math.PI * Math.min(1, hop.t / RULES.dash.takes)));
+  // Hold only the lens response through the impact beat. Input and simulation stay live.
+  const proximity = 1 - THREE.MathUtils.smoothstep(camera.position.distanceTo(blast.centre), 12, 95);
+  if (blast.phase === 'fall') impactHold = 0.075;
+  else impactHold = Math.max(0, impactHold - dt);
+  const framing = (impactHold > 0 ? 4.5 : -2.8 * blast.charge) * proximity;
+  lensOffset = THREE.MathUtils.damp(lensOffset, framing, impactHold > 0 ? 24 : 8, dt);
+  const effectFov = lensOffset + hole.fov + (duel?.fov ?? 0) + (cleave?.fov ?? 0) + (giant?.fov ?? 0) + (duel ? 0 : 9 * Math.sin(Math.PI * Math.min(1, hop.t / RULES.dash.takes)));
+  const fovNow = world.fov + (graphics.reduced ? 0 : effectFov);
   if (Math.abs(camera.fov - fovNow) > 0.01) { camera.fov = fovNow; camera.updateProjectionMatrix(); }
   air.uniforms.uNow.value += dt * pace - dt * back;
   const inp = input.read(dt);
@@ -317,12 +327,28 @@ function tick(dt) {
     camera.position.y = Math.max(camera.position.y + 0.22, world.ground(camera.position.x, camera.position.z) + 0.35);
   }
   // (the giant: the eye is taken back and up behind him, so that he, they and what he strikes are all in it)
-  const wide = !free && giant ? giant.view.k : 0;
+  const wide = !graphics.reduced && !free && giant ? giant.view.k : 0;
   if (wide > 0) { camera.updateMatrixWorld(true); wideQ.setFromRotationMatrix(wideM.lookAt(giant.view.eye, giant.view.target, camera.up)); camera.position.lerp(giant.view.eye, wide); camera.quaternion.slerp(wideQ, wide); }
   // (and shakes the eye)
-  if (blast.shake + hole.shake + twister.shake + (duel?.shake ?? 0) + (cleave?.shake ?? 0) + (giant?.shake ?? 0) > 0.002) { const s = blast.shake + hole.shake + twister.shake * 0.5 + (duel?.shake ?? 0) + (cleave?.shake ?? 0) * 0.8 + (giant?.shake ?? 0) * 0.6; shaking += dt; camera.rotateX(Math.sin(shaking * 61) * Math.sin(shaking * 37 + 1) * 0.03 * s); camera.rotateY(Math.sin(shaking * 53 + 2) * Math.sin(shaking * 29) * 0.03 * s); camera.rotateZ(Math.sin(shaking * 47 + 4) * 0.018 * s); }
+  const strength = blast.shake + hole.shake + twister.shake * 0.5 +
+    (duel?.shake ?? 0) + (cleave?.shake ?? 0) * 0.8 + (giant?.shake ?? 0) * 0.6;
+  if (graphics.shake && strength > 0.002) {
+    shaking += dt;
+    const source = blast.shake >= hole.shake ? blast.centre : hole.centre;
+    impactDirection.subVectors(source, camera.position).normalize()
+      .applyQuaternion(inverseEye.copy(camera.quaternion).invert());
+    const directional = Math.min(1, blast.shake + hole.shake) * graphics.shake * 0.012;
+    const amount = Math.min(1.5, strength) * graphics.shake;
+    camera.rotateX(Math.sin(shaking * 61) * Math.sin(shaking * 37 + 1) * 0.022 * amount - impactDirection.y * directional);
+    camera.rotateY(Math.sin(shaking * 53 + 2) * Math.sin(shaking * 29) * 0.022 * amount + impactDirection.x * directional);
+    camera.rotateZ(Math.sin(shaking * 47 + 4) * 0.012 * amount);
+  }
   // (and the Cleave's blows)
-  if (cleave && (cleave.jolt.x || cleave.jolt.y || cleave.jolt.z)) { camera.rotateX(cleave.jolt.x); camera.rotateY(cleave.jolt.y); camera.rotateZ(cleave.jolt.z); }
+  if (cleave && graphics.shake) {
+    camera.rotateX(cleave.jolt.x * graphics.shake);
+    camera.rotateY(cleave.jolt.y * graphics.shake);
+    camera.rotateZ(cleave.jolt.z * graphics.shake);
+  }
   camera.updateMatrixWorld(true);
   world.update(dt, walker.feet, camera, walker.speed);
   staff?.update(dt, walker, camera, world.sunAt?.(camera.position) ?? 1);
@@ -365,7 +391,7 @@ function tick(dt) {
   if (cleave) post.cleave(cleave.post);
   // (in stopped time the eye has all the time it wants to get used to a glare: the blaze over the whole view and the closing of the eye for fire ease off)
   post.heat = Math.min(1, fire.glare * 0.85 + (spells?.glare ?? 0) * 0.6) * (1 - 0.6 * time.on);
-  post.render(scene, camera, free || (third && me) || (giant?.view.k ?? 0) > 0.03 ? null : staff, SUN, air.uniforms.uNow.value);
+  post.render(scene, camera, free || (third && me) || wide > 0.03 ? null : staff, SUN, air.uniforms.uNow.value);
 }
 
 // (the measuring tools were written for a figure seen from behind: these are the same handles on one seen from within)
