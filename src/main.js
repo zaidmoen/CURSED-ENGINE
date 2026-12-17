@@ -178,7 +178,7 @@ addEventListener('pagehide', event => {
 });
 const hole = createHole({ air, world, fx, fire, ruin, scene });
 const twister = createTwister({ air, world, fx, fire, ruin, scene });
-const survival = q.has('survival') ? createSurvival({ scene, world, walker, blast, hole, twister }) : null;
+const survival = q.has('survival') ? createSurvival({ scene, world, walker, blast, hole, twister, air }) : null;
 addEventListener('pagehide', e => { if (!e.persisted) survival?.dispose(); });
 const time = createTime({ air, world, fx, fire, ruin, blast, hole, twister, scene });
 fitting.push(() => time.resize(innerHeight * renderer.getPixelRatio()));
@@ -334,6 +334,7 @@ function tick(dt) {
   // (the giant: the eye is taken back and up behind him, so that he, they and what he strikes are all in it)
   const wide = !graphics.reduced && !free && giant ? giant.view.k : 0;
   if (wide > 0) { camera.updateMatrixWorld(true); wideQ.setFromRotationMatrix(wideM.lookAt(giant.view.eye, giant.view.target, camera.up)); camera.position.lerp(giant.view.eye, wide); camera.quaternion.slerp(wideQ, wide); }
+  const prisonWide = !graphics.reduced && !free && wide<.03 ? (survival?.coffin.frame(camera) ?? 0) : 0;
   // (and shakes the eye)
   const strength = blast.shake + hole.shake + twister.shake * 0.5 +
     (duel?.shake ?? 0) + (cleave?.shake ?? 0) * 0.8 + (giant?.shake ?? 0) * 0.6;
@@ -358,7 +359,7 @@ function tick(dt) {
   world.update(dt, walker.feet, camera, walker.speed);
   staff?.update(dt, walker, camera, world.sunAt?.(camera.position) ?? 1);
   if (me && !duel) {
-    me.body.visible = third || wide > 0.03;
+    me.body.visible = third || wide > 0.03 || prisonWide > .03;
     if (me.body.visible) {
       // (a spell that is poured is neither gathered nor thrown: his arms are not raised for it)
       const pours = Boolean(SPELLS[spells?.selected ?? 0]?.pour);
@@ -390,14 +391,19 @@ function tick(dt) {
   if (time.dark > Math.max(twister.dark, hole.dark, blast.dark)) { post.doom = time.dark; const c = time.tint; post.doomTint(c[0], c[1], c[2], c[3]); }
   else if (twister.dark > hole.dark && twister.dark > blast.dark) { post.doom = twister.dark; post.doomTint(0.2 + 0.3 * twister.fire, 0.25 - 0.08 * twister.fire, 0.34 - 0.24 * twister.fire, 0.3); }
   else if (hole.dark > blast.dark) { post.doom = hole.dark; const g = hole.gone; post.doomTint(0.07 * (1 - g), 0.035 * (1 - g), 0.3 * (1 - 0.9 * g), 0.22 * (1 - g)); } else { post.doom = blast.dark; post.doomTint(0.5, 0.06, 0.05); }
-  post.ink = blast.ink !== 0 ? blast.ink : time.ink; post.wave = time.wave; post.rewind = time.streak; post.white = Math.max(blast.white, hole.white, twister.white, time.white, duel?.white ?? 0); post.blaze = blast.blaze * (1 - 0.88 * time.on);
+  const prison = survival?.coffin;
+  if (prison && prison.dark > Math.max(time.dark,twister.dark,hole.dark,blast.dark)) {
+    post.doomWarm=0; post.doom=prison.dark; post.doomTint(.12,.045,.27,.62);
+  }
+  post.ink = blast.ink !== 0 ? blast.ink : time.ink; post.wave = time.wave; post.rewind = time.streak; post.white = Math.max(blast.white, hole.white, twister.white, time.white, duel?.white ?? 0, prison?.white ?? 0); post.blaze = blast.blaze * (1 - 0.88 * time.on);
   if (time.shockP > 0) post.shock(camera, time.centre, time.shockR, time.shockP);
+  else if (prison?.shockP > 0) post.shock(camera,prison.centre,prison.shockR,prison.shockP);
   else if (hole.shockP > 0) post.shock(camera, hole.centre, hole.shockR, hole.shockP); else post.shock(camera, blastAt.copy(blast.centre).setY(blast.centre.y + 3), blast.shockR, blast.shockP);
   post.hole(camera, hole.centre, hole.radius, hole.power, hole.blur, hole.reach * 1.05);
   if (cleave) post.cleave(cleave.post);
   // (in stopped time the eye has all the time it wants to get used to a glare: the blaze over the whole view and the closing of the eye for fire ease off)
   post.heat = Math.min(1, fire.glare * 0.85 + (spells?.glare ?? 0) * 0.6) * (1 - 0.6 * time.on);
-  post.render(scene, camera, free || (third && me) || wide > 0.03 ? null : staff, SUN, air.uniforms.uNow.value);
+  post.render(scene, camera, free || (third && me) || wide > 0.03 || prisonWide > .03 ? null : staff, SUN, air.uniforms.uNow.value);
 }
 
 // (the measuring tools were written for a figure seen from behind: these are the same handles on one seen from within)
