@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { createCursedVFX } from './cursed-vfx.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
 // Optional survival prototype. All geometry is original and procedural.
 export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   const enemies = [], limit = 500;
+  const vfx=createCursedVFX(scene,(x,z)=>world.ground(x,z));
   const rigs = [], loader = new GLTFLoader();
   let disposed = false;
   for (const name of ['Zombie_Basic','Zombie_Chubby']) loader.load(import.meta.env.BASE_URL+'zombies/'+name+'.gltf', gltf => { if (!disposed) rigs.push(gltf); }, undefined, err => console.warn('Zombie rig unavailable',err));
@@ -57,13 +59,13 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       ultimateTime=Math.max(0,ultimateTime-dt);
       if(ultimate==='METEOR JUDGMENT'){meteorClock-=dt;if(meteorClock<=0){meteorClock=.22;const p=walker.feet,a=Math.random()*6.283,r=5+Math.random()*23,x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r,y=world.ground(x,z);if(Number.isFinite(y)){const mesh=visualMesh(meteorGeo,0xff7733);mesh.scale.set(1.1,3.2,1.1);mesh.position.set(x+6,y+24,z);scene.add(mesh);meteors.push({x,y,z,t:.65,mesh});effect({x,y:y+.08,z},9,0xff5522,.65);}}}
     }
-    for(let i=meteors.length-1;i>=0;i--){const m=meteors[i];m.t-=dt;const k=Math.max(0,m.t/.65);m.mesh.position.set(m.x+6*k,m.y+24*k*k,m.z);m.mesh.rotation.y+=dt*5;if(m.t<=0){m.mesh.removeFromParent();m.mesh.material.dispose();area(m,9,180,0,5);effect({...m,y:m.y+.12},12,0xff5522);effect({...m,y:m.y+.2},7,0xffdd88,.35);meteors.splice(i,1);}}
+    for(let i=meteors.length-1;i>=0;i--){const m=meteors[i];m.t-=dt;const k=Math.max(0,m.t/.65);m.mesh.position.set(m.x+6*k,m.y+24*k*k,m.z);m.mesh.rotation.y+=dt*5;if(m.t<=0){m.mesh.removeFromParent();m.mesh.material.dispose();area(m,9,180,0,5);vfx.impact(m,9,0xff9944);effect({...m,y:m.y+.12},12,0xff5522);effect({...m,y:m.y+.2},7,0xffdd88,.35);meteors.splice(i,1);}}
     for(let i=effects.length-1;i>=0;i--){const e=effects[i];e.life-=dt;if(e.life<=0){e.m.removeFromParent();if(e.bolt)e.m.geometry.dispose();e.m.material.dispose();effects.splice(i,1);}else{if(!e.bolt)e.m.scale.setScalar(.2+e.r*(1-e.life/e.max));e.m.material.opacity=.65*e.life/e.max;}}
   }
   let combo=0, comboTime=0, fusion='', fusionTime=0;
   let wave=0, health=100, kills=0, pending=0, delay=2, spawnDelay=0, age=0, lastBlast=false;
   const distance = (e,p) => Math.hypot(e.x-p.x,e.z-p.z);
-  function reset() { clearEffects();energy=0;ultimate='';ultimateTime=0;request='';combo=0;comboTime=0;fusion='';fusionTime=0; enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
+  function reset() { vfx.reset();clearEffects();energy=0;ultimate='';ultimateTime=0;request='';combo=0;comboTime=0;fusion='';fusionTime=0; enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
   function spawn() {
     const p=walker.feet, a=Math.random()*Math.PI*2, r=18+Math.random()*10;
     const type=wave%5===0 && pending===1?'titan':wave>1 && Math.random()<0.3?'runner':'walker';
@@ -121,7 +123,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       if(pending && spawnDelay<=0 && enemies.length<limit){const batch=Math.min(8,pending,limit-enemies.length);for(let j=0;j<batch;j++){spawn();pending--;}spawnDelay=Math.max(.035,.12*Math.pow(.85,wave-1));}
       if(cast?.pour==='frost' && cast.target){area(cast.target,cast.spread,45*dt,1.5);if(twister.phase==='live'&&distance(cast.target,twister.base)<15){fusion='ABSOLUTE ZERO';fusionTime=5;}}
       const boom=blast.phase==='boom';
-      if(boom&&!lastBlast){const collapse=hole.phase==='open'||hole.phase==='shut'||hole.phase==='burst';area(blast.centre,collapse?35:22,collapse?380:220,0,collapse?7:3);if(collapse){fusion='VOID COLLAPSE';fusionTime=5;area(hole.centre,25,300,0,6);}}
+      if(boom&&!lastBlast){vfx.impact(blast.centre,16,0xffbb55);const collapse=hole.phase==='open'||hole.phase==='shut'||hole.phase==='burst';area(blast.centre,collapse?35:22,collapse?380:220,0,collapse?7:3);if(collapse){fusion='VOID COLLAPSE';fusionTime=5;area(hole.centre,25,300,0,6);}}
       lastBlast=boom;
       for(const e of enemies){
         e.captured=false;
@@ -176,8 +178,8 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       }
       for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){removeVisual(enemies[i]);enemies.splice(i,1);kills++;energy=Math.min(100,energy+4);combo++;comboTime=5;}
     }
-    draw(health>0?dt:0);
+    vfx.update(Math.max(0,dt));draw(health>0?dt:0);
     hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length)+'\nCOMBO × '+combo+'  '+(combo>=100?'SSS':combo>=50?'S':combo>=20?'A':'')+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+energy+'%  [Z] Meteor  [X] Gravity  [C] Chain'+(ultimateTime>0?'\n'+ultimate:''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
   }
-  return {update,reset,fireHit,windHit,cutHit,dispose(){window.removeEventListener('keydown',key);clearEffects();ringGeo.dispose();meteorGeo.dispose();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
+  return {update,reset,fireHit,windHit,cutHit,dispose(){vfx.dispose();window.removeEventListener('keydown',key);clearEffects();ringGeo.dispose();meteorGeo.dispose();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
 }
