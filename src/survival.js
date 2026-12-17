@@ -5,7 +5,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   const enemies = [], limit = 50;
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.92 });
-  const mesh = new THREE.InstancedMesh(geometry, material, limit * 8);
+  const mesh = new THREE.InstancedMesh(geometry, material, limit * 12);
   mesh.frustumCulled = false; mesh.castShadow = true; mesh.count = 0;
   scene.add(mesh);
   const dummy = new THREE.Object3D(), color = new THREE.Color();
@@ -19,7 +19,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
     const p=walker.feet, a=Math.random()*Math.PI*2, r=18+Math.random()*10;
     const type=wave%5===0 && pending===1?'titan':wave>1 && Math.random()<0.3?'runner':'walker';
     const x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r;
-    enemies.push({x,z,y:world.ground(x,z),type,hp:type==='titan'?280:type==='runner'?55:90,speed:type==='runner'?4.3:type==='titan'?1.3:2.0,scale:type==='titan'?1.8:1, yaw:0, phase:Math.random()*6.28, slow:0, hit:0});
+    enemies.push({x,z,y:world.ground(x,z),type,hp:type==='titan'?280:type==='runner'?55:90,speed:type==='runner'?4.3:type==='titan'?1.3:2.0,scale:type==='titan'?1.8:1, yaw:0, phase:Math.random()*6.28, slow:0, hit:0, stride:0, moving:0});
   }
   function area(p,r,damage,slow=0,push=0) {
     for(const e of enemies) {
@@ -41,17 +41,21 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   function draw() {
     let i=0;
     for(const e of enemies) {
-      const s=e.scale, swing=Math.sin(age*e.speed*3+e.phase)*0.42, c=Math.cos(e.yaw), t=Math.sin(e.yaw);
+      const s=e.scale, swing=Math.sin(e.stride+e.phase)*0.55*e.moving, c=Math.cos(e.yaw), t=Math.sin(e.yaw);
       const part=(x,y,z,w,h,d,rx,shade)=>{
         dummy.position.set(e.x+(x*c+z*t)*s,e.y+y*s,e.z+(-x*t+z*c)*s);
         dummy.rotation.set(rx,e.yaw,0,'YXZ'); dummy.scale.set(w*s,h*s,d*s); dummy.updateMatrix();
         mesh.setMatrixAt(i,dummy.matrix); mesh.setColorAt(i++,color.set(shade));
       };
-      const skin=e.slow>0?0x88c9dc:0x75836a, cloth=e.type==='titan'?0x383137:0x414a3c;
+      const skin=e.slow>0?0x88c9dc:e.type==='runner'?0x938d72:0x75836a, cloth=e.type==='titan'?0x383137:e.type==='runner'?0x534138:0x414a3c;
       part(0,1.12,0,.56,.7,.32,.1,cloth);
       part(0,1.68,.04,.34,.38,.32,.1,skin);
-      part(-.38,1.13,.19,.18,.64,.18,-1.0+swing*.3,skin);
-      part(.38,1.13,.19,.18,.64,.18,-1.0-swing*.3,skin);
+      part(0,1.51,.13,.24,.12,.22,.18,0x4d5142);
+      part(-.27,1.37,0,.22,.22,.35,.1,cloth);
+      part(.27,1.37,0,.22,.22,.35,.1,cloth);
+      part(0,.76,.025,.48,.13,.35,0,0x292b25);
+      part(-.38,1.13,.19,.18,.64,.18,-1.0+swing*.3-(e.hit>.75?.45:0),skin);
+      part(.38,1.13,.19,.18,.64,.18,-1.0-swing*.3-(e.hit>.75?.45:0),skin);
       part(-.15,.38,0,.23,.72,.24,swing,cloth);
       part(.15,.38,0,.23,.72,.24,-swing,cloth);
       part(-.08,1.72,.207,.055,.045,.025,0,0xf0c454);
@@ -77,7 +81,17 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
         e.slow=Math.max(0,e.slow-dt);e.hit=Math.max(0,e.hit-dt);
         const dx=p.x-e.x,dz=p.z-e.z,d=Math.hypot(dx,dz);
         e.yaw=Math.atan2(dx,dz);
-        if(d>1.1*e.scale){const step=Math.min(d-.9,e.speed*dt*(e.slow>0?.3:1));e.x+=dx/d*step;e.z+=dz/d*step;}
+        let vx=0,vz=0;
+        if(d>1.1*e.scale){const speed=e.speed*(e.slow>0?.3:1);vx=dx/d*speed;vz=dz/d*speed;}
+        // Bounded local separation keeps the horde from occupying one point.
+        for(const other of enemies){if(other===e||other.hp<=0)continue;const sx=e.x-other.x,sz=e.z-other.z,sd=Math.hypot(sx,sz),gap=.65*(e.scale+other.scale);if(sd>0.001&&sd<gap){const force=(1-sd/gap)*2.8;vx+=sx/sd*force;vz+=sz/sd*force;}}
+        const speed=Math.hypot(vx,vz),cap=e.speed*1.2;
+        if(speed>cap){vx*=cap/speed;vz*=cap/speed;}
+        const nx=e.x+vx*dt,nz=e.z+vz*dt;
+        const ground=world.ground(nx,nz);
+        if(Number.isFinite(ground)&&Math.abs(ground-e.y)<1.2){e.x=nx;e.z=nz;}
+        e.moving=THREE.MathUtils.damp(e.moving,Math.min(1,speed/e.speed),8,dt);
+        e.stride+=dt*speed*3.4;
         e.y=world.ground(e.x,e.z);
         if(d<1.6*e.scale && Math.abs(p.y-e.y)<2*e.scale && e.hit===0){health=Math.max(0,health-(e.type==='titan'?18:7));e.hit=1.1;}
       }
