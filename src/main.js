@@ -178,7 +178,7 @@ addEventListener('pagehide', event => {
 });
 const hole = createHole({ air, world, fx, fire, ruin, scene });
 const twister = createTwister({ air, world, fx, fire, ruin, scene });
-const survival = q.has('survival') ? createSurvival({ scene, world, walker, blast, hole, twister, air }) : null;
+const survival = q.has('survival') ? createSurvival({ scene, world, walker, blast, hole, twister, air, fx }) : null;
 addEventListener('pagehide', e => { if (!e.persisted) survival?.dispose(); });
 const time = createTime({ air, world, fx, fire, ruin, blast, hole, twister, scene });
 fitting.push(() => time.resize(innerHeight * renderer.getPixelRatio()));
@@ -375,6 +375,15 @@ function tick(dt) {
   world.slide?.(dt * pace, dt, fx, ruin?.heave);
   if (spells) spells.update(dt * pace, dt); else { blast.update(dt * pace, dt, camera.position); hole.update(dt * pace, dt, camera.position); twister.update(dt * pace, dt, camera.position); }
   if (begun && !deaf) survival?.update(back > 0 ? 0 : dt * pace, spells?.cast);
+  // After spells have assigned their four lamps, add the prison to the weakest slot.
+  const prisonLamp=survival?.coffin.lamp;
+  if(prisonLamp?.power>0){
+    const U=air.uniforms, colors=U.uLampCol.value;
+    let slot=0;for(let i=1;i<colors.length;i++)if(colors[i].lengthSq()<colors[slot].lengthSq())slot=i;
+    U.uLamp.value[slot].set(prisonLamp.x,prisonLamp.y,prisonLamp.z,prisonLamp.r);
+    colors[slot].set(...prisonLamp.c).multiplyScalar(prisonLamp.power);
+    U.uLampOn.value=1;
+  }
   fire.step(dt * pace, camera.position);
   // (what the Cleave's blast throws is not slowed by the Cleave's own slowing of the world: by everything else, it is)
   fx.setView(camera, graphics.density);
