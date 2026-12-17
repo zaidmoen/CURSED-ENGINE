@@ -33,6 +33,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom, onSelect, onFireHit, onWindHit }) {
   const U = air.uniforms, rnd = fx.rnd, cols = SPELLS.map((s) => new THREE.Color(s.colour));
   const dir = V(0, 0, -1), tip = V(0, 0, 0), tmp = V(0, 0, 0), flat = V(0, 0, 0);
+  const fireAxis=V(0,0,0), fireSide=V(0,0,0), fireUp=V(0,0,0), fireOffset=V(0,0,0);
   const bolts = [], gusts = [], flash = { x: 0, y: -999, z: 0, power: 0, r: 1, c: [1, 1, 1] }, shock = { x: 0, z: 0, r: 1, power: 0 };
   let selected = 0, down = false, hold = 0, sealPower = 0, cooldown = 0, kick = 0, beamPower = 0, beamKind = 'frost', channel = false, tether = false, leash = false;
   const beamTo = V(0, 0, -1);
@@ -58,12 +59,18 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
     const v = to.normalize().multiplyScalar(speed); v.y += (far / speed) * 1.6;
     bolts.push({ p: tip.clone(), v: v.clone(), life: 0, big });
     kick = 0.6 + 0.6 * big; cooldown = 0.25;
+    for(let i=0;i<12+Math.floor(big*20);i++){const a=i*2.39996;fx.spawn({kind:1,x:tip.x,y:tip.y,z:tip.z,vx:dir.x*12+Math.cos(a)*3,vy:dir.y*12+Math.sin(a)*3,vz:dir.z*12+rnd(2),life:.18+big*.15,size:[.035,.008],colour:[1,.78,.28],drag:3});}
     for (let i = 0; i < 14; i++) fx.spawn({ kind: 1, x: tip.x, y: tip.y, z: tip.z, vx: dir.x * 6 + rnd(3), vy: dir.y * 6 + rnd(3), vz: dir.z * 6 + rnd(3), life: 0.3 + 0.3 * Math.random(), size: [0.03, 0.01], colour: [1, 0.6, 0.15], drag: 2 });
   }
   function burst(p, big) {
     onFireHit?.(p, big);
     const onWater = world.ground(p.x, p.z) < world.water, r = 1.5 + 2.3 * big;
     heard?.('fireBurst', { p, big, water: onWater });
+    if(!onWater){
+      const count=24+Math.floor(big*48);
+      for(let i=0;i<count;i++){const a=i/count*Math.PI*2,sp=9+big*14;fx.spawn({kind:5,x:p.x,y:p.y+.22,z:p.z,vx:Math.cos(a)*sp,vy:.3,vz:Math.sin(a)*sp,life:.22+big*.22,size:[.045+big*.04,.018],colour:[1,.65,.17],alpha:.85,drag:1.8,rot:a});}
+      for(let i=0;i<12+Math.floor(big*24);i++){const a=i*2.39996,rr=Math.sqrt(Math.random())*r*.7;fx.spawn({kind:0,x:p.x+Math.cos(a)*rr,y:p.y+.25,z:p.z+Math.sin(a)*rr,vx:Math.cos(a)*1.8,vy:5+big*9+Math.random()*4,vz:Math.sin(a)*1.8,life:.5+Math.random()*.65,size:[.35+big*.4,1.1+big*1.5],colour:[1,1,1],drag:2});}
+    }
     for (let i = 0, n = 70 + 150 * big; i < n; i++) {
       const a = Math.random() * 6.283, up = Math.random(), sp = (2 + 7 * Math.random()) * (1 + big);
       fx.spawn({ kind: 0, x: p.x + rnd(0.3), y: p.y + 0.2, z: p.z + rnd(0.3), vx: Math.cos(a) * sp * (1 - up * 0.6), vy: 1 + up * sp * 0.8, vz: Math.sin(a) * sp * (1 - up * 0.6), life: 0.35 + 0.55 * Math.random(), size: [0.5 + 0.6 * big, 1.0 + 1.3 * big], colour: [1, 1, 1], drag: 2.4 });
@@ -302,6 +309,10 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
       for (let i = bolts.length - 1; i >= 0; i--) {
         const b = bolts[i];
         b.life += dt; b.v.y -= 3.2 * dt; b.p.addScaledVector(b.v, dt);
+        fireAxis.copy(b.v).normalize();fireSide.set(0,1,0).cross(fireAxis);if(fireSide.lengthSq()<.001)fireSide.set(1,0,0);fireSide.normalize();fireUp.crossVectors(fireAxis,fireSide).normalize();
+        const spiralRate=(45+75*b.big)*dt;
+        for(let j=Math.floor(spiralRate)+(Math.random()<spiralRate%1?1:0);j>0;j--){const a=b.life*23+j*2.39996,rr=(.12+.48*b.big)*Math.min(1,b.life*8);for(let strand=0;strand<2;strand++){const phase=a+strand*Math.PI;fireOffset.copy(fireSide).multiplyScalar(Math.cos(phase)*rr).addScaledVector(fireUp,Math.sin(phase)*rr);fx.spawn({kind:0,x:b.p.x+fireOffset.x,y:b.p.y+fireOffset.y,z:b.p.z+fireOffset.z,vx:fireOffset.x*3,vy:fireOffset.y*3+.4,vz:fireOffset.z*3,life:.24+.25*b.big,size:[.12+.15*b.big,.32+.45*b.big],colour:[1,1,1],drag:2});}}
+
         const n = (130 + 150 * b.big) * dt;
         for (let q = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); q > 0; q--) fx.spawn({ kind: 0, x: b.p.x + rnd(0.1 + 0.2 * b.big), y: b.p.y + rnd(0.1 + 0.2 * b.big), z: b.p.z + rnd(0.1 + 0.2 * b.big), vx: b.v.x * 0.12 + rnd(0.6), vy: b.v.y * 0.12 + 0.8, vz: b.v.z * 0.12 + rnd(0.6), life: 0.22 + 0.25 * Math.random(), size: [(0.13 + 0.2 * b.big) * Math.min(1, 0.25 + b.life * 3), (0.24 + 0.34 * b.big) * Math.min(1, 0.25 + b.life * 3)], colour: [1, 1, 1], rot: Math.random() * 6.283 });
         fx.spawn({ kind: 1, x: b.p.x, y: b.p.y, z: b.p.z, vx: b.v.x, vy: b.v.y, vz: b.v.z, life: 0.05, size: [(0.12 + 0.14 * b.big) * Math.min(1, 0.2 + b.life * 3), 0.1 + 0.1 * b.big], colour: [1, 0.72, 0.3], alpha: 0.9 });
