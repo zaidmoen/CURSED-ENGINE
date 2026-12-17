@@ -12,6 +12,7 @@
 //   ?nowizard      no wizards: neither the one by the start nor your own
 //   ?still         the wizard by the start stands still (for stills of him)
 //   ?first         begins seen through your own eyes, not from behind your wizard (V changes the view)
+import { createSurvival } from './survival.js';
 import { graphicsOptions } from './graphics.js';
 import * as THREE from 'three';
 import { createAir, SUN } from './air.js';
@@ -49,7 +50,7 @@ const dev = q.has('dev');
 if (dev) document.body.classList.add('dev');
 // A duel, unless the sandbox is asked for: no buildings to break, and the duel's own spells in place of the sandbox's.
 // (And unless there is no wizard to fight as: a copy of the repository has none, and is the sandbox. Said further down.)
-let duelling = !q.has('sandbox') && !q.has('nowizard');
+let duelling = !q.has('survival') && !q.has('sandbox') && !q.has('nowizard');
 // What is missing from this copy, said where it is seen: one line at the foot of the page.
 const lacking = [];
 const lack = (text) => { lacking.push(text); const note = document.getElementById('note'); if (note) { note.textContent = lacking.join(' · '); note.hidden = false; } };
@@ -177,13 +178,15 @@ addEventListener('pagehide', event => {
 });
 const hole = createHole({ air, world, fx, fire, ruin, scene });
 const twister = createTwister({ air, world, fx, fire, ruin, scene });
+const survival = q.has('survival') ? createSurvival({ scene, world, walker, blast, hole, twister }) : null;
+addEventListener('pagehide', e => { if (!e.persisted) survival?.dispose(); });
 const time = createTime({ air, world, fx, fire, ruin, blast, hole, twister, scene });
 fitting.push(() => time.resize(innerHeight * renderer.getPixelRatio()));
 // (the Cleave draws its stroke in the scene and runs its own instant; its sounds go to the sound, which is made further down)
 const cutTip = document.getElementById('cut-tip');
 const giant = staff && !duelling && COLOSSUS ? createGiant({ air, world, ruin, fx, scene, wizards, heard: (what, o) => sound?.cue(what, o) }) : null;
-const cleave = staff && !duelling ? createCleave({ air, world, ruin, fx, scene, camera, heard: (what, o) => sound?.cue(what, o) }) : null;
-const spells = staff && !duelling ? createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom: renderer.domElement, onSelect: (i) => spellsBar.select(i) }) : null;
+const cleave = staff && !duelling ? createCleave({ air, world, ruin, fx, scene, camera, onCut: data => survival?.cutHit(data), heard: (what, o) => sound?.cue(what, o) }) : null;
+const spells = staff && !duelling ? createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom: renderer.domElement, onFireHit: (p,big) => survival?.fireHit(p,big), onWindHit: (g,dt) => survival?.windHit(g,dt), onSelect: (i) => spellsBar.select(i) }) : null;
 spellsBar.select(spells?.selected ?? 0);
 fitting.push(() => post.resize());
 lap('staff');
@@ -225,6 +228,7 @@ function resetMeadow() {
   if (!spells || duel) return;
   if (resetTip) { resetTip.classList.add('done'); setTimeout(() => resetTip.classList.remove('done'), 450); }
   spells.reset();
+  survival?.reset();
   impactHold = lensOffset = 0;
   time.forget();
   // (the ground first, filled where it was dug: then what stands on it is put back)
@@ -369,6 +373,7 @@ function tick(dt) {
   // (what the Cleave cut off the land: hung by the clock on the wall, slid by the world's)
   world.slide?.(dt * pace, dt, fx, ruin?.heave);
   if (spells) spells.update(dt * pace, dt); else { blast.update(dt * pace, dt, camera.position); hole.update(dt * pace, dt, camera.position); twister.update(dt * pace, dt, camera.position); }
+  if (begun && !deaf) survival?.update(back > 0 ? 0 : dt * pace, spells?.cast);
   fire.step(dt * pace, camera.position);
   // (what the Cleave's blast throws is not slowed by the Cleave's own slowing of the world: by everything else, it is)
   fx.setView(camera, graphics.density);
