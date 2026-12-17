@@ -93,7 +93,7 @@ const inside = (list, x, z) => Math.max(...list.map(([x0, z0, x1, z1]) => Math.m
 // What is under the meadow, going down: topsoil, earth, clay, stone.
 const EARTH = ['#3a2b20', '#80603f', '#b89060', '#6e5a48'].map((hex) => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; });
 
-export async function createWorld({ air, scene, say, turn }) {
+export async function createWorld({ air, scene, say, turn, graphics }) {
   const U = air.uniforms, group = new THREE.Group(), R = rng(4242), any = (list) => list[Math.floor(R() * list.length)];
   const paint = createPaint(air), dabs = createDabs(paint.leaf, paint.leafDepth), solids = createSolids(paint.solid, paint.solidDepth);
   const colliders = [], crowns = [], tmp = new THREE.Color(), nrm = V(0, 1, 0);
@@ -817,7 +817,8 @@ export async function createWorld({ air, scene, say, turn }) {
   lamp.position.copy(SUN).multiplyScalar(160).add(V(HOME[0], 0, HOME[1]));
   lamp.target.position.set(HOME[0], 0, HOME[1]);
   lamp.castShadow = true;
-  lamp.shadow.mapSize.set(4096, 4096);
+  const shadowSize = graphics?.shadow ?? 4096;
+  lamp.shadow.mapSize.set(shadowSize, shadowSize);
   Object.assign(lamp.shadow.camera, { left: -84, right: 84, top: 84, bottom: -84, near: 20, far: 340 });
   lamp.shadow.camera.updateProjectionMatrix();
   lamp.shadow.bias = -0.0006;

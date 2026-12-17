@@ -12,6 +12,7 @@
 //   ?nowizard      no wizards: neither the one by the start nor your own
 //   ?still         the wizard by the start stands still (for stills of him)
 //   ?first         begins seen through your own eyes, not from behind your wizard (V changes the view)
+import { graphicsOptions } from './graphics.js';
 import * as THREE from 'three';
 import { createAir, SUN } from './air.js';
 import { createWorld } from './meadow/world.js';
@@ -74,8 +75,9 @@ const failed = (e) => { if (ready || !loading?.isConnected) return; loading.text
 addEventListener('error', failed);
 addEventListener('unhandledrejection', failed);
 
+const graphics = graphicsOptions(q, capture || testing);
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(capture ? 1 : Math.min(devicePixelRatio, 1.5));
+renderer.setPixelRatio(graphics.ratio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.autoClear = false;
 // A browser with its hardware acceleration off draws on the processor: a frame takes seconds, and loading minutes.
@@ -103,10 +105,11 @@ function fitView() {
 }
 addEventListener('resize', fitView);
 
+
 const scene = new THREE.Scene();
 lap('start');
 const air = createAir();
-const world = await createWorld({ air, renderer, scene, say, turn });
+const world = await createWorld({ air, renderer, scene, say, turn, graphics });
 const camera = new THREE.PerspectiveCamera(world.fov, innerWidth / innerHeight, 0.12, world.far);
 fitting.push(() => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 // ?marks: a burnt patch and a frozen one by the start, to see that the ground takes what magic will write to it
@@ -141,10 +144,17 @@ if (staff) {
   staff.tip = (eye, out) => (third && me ? me.held.heart(out) : tip0(eye, out));
 }
 const input = new Input(renderer.domElement, { pads: !capture && !testing && !q.has('nopad') });
-const post = createPage(renderer);
+const post = createPage(renderer, graphics);
 // magic: what is seen of it in the air, the fire that spreads by itself, and the spells
 const fx = createFx(air);
 scene.add(fx.group);
+addEventListener('pagehide', event => {
+  if (event.persisted) return;
+  renderer.setAnimationLoop(null);
+  graphics.dispose();
+  post.dispose();
+  fx.dispose();
+});
 // things to break: what is built in the meadow, standing on Patch's destruction physics. Where there is no WebGPU, none.
 // (They are raised before the fire is made: nothing grows through their paving, so nothing burns there.)
 say('Raising the walls');
@@ -333,6 +343,7 @@ function tick(dt) {
   if (spells) spells.update(dt * pace, dt); else { blast.update(dt * pace, dt, camera.position); hole.update(dt * pace, dt, camera.position); twister.update(dt * pace, dt, camera.position); }
   fire.step(dt * pace, camera.position);
   // (what the Cleave's blast throws is not slowed by the Cleave's own slowing of the world: by everything else, it is)
+  fx.setView(camera, graphics.density);
   { const cp = cleave?.pace ?? 1; fx.update(dt * pace - time.went, cp > 0.02 ? (dt * pace) / cp - time.went : dt * pace - time.went); }
   time.after(dt * pace);
   duel?.update(dt * pace);
@@ -425,7 +436,17 @@ function run() {
   const going = shown && (begun || titled) && !paused && !capture;
   // (stopped with a menu over it, sound goes on: the menu has sounds of its own, and the world is turned down under it)
   if (sound && !capture) { if (going || (menuUp && shown)) sound.wake(); else sound.sleep(); }
-  renderer.setAnimationLoop(going ? () => { if (innerWidth !== fitW || innerHeight !== fitH) fitView(); const now = performance.now(); tick((now - last) / 1000); last = now; } : null);
+  renderer.setAnimationLoop(going ? () => {
+    if (innerWidth !== fitW || innerHeight !== fitH) fitView();
+    const now = performance.now();
+    const seconds = (now - last) / 1000;
+    if (graphics.sample(seconds, fx, renderer)) {
+      renderer.setPixelRatio(graphics.ratio);
+      fitView();
+    }
+    tick(seconds);
+    last = now;
+  } : null);
 }
 fitView();
 loaded = true;
@@ -721,7 +742,7 @@ if (!capture) {
   // (with a pad plugged in, they are told it can begin the game too)
   addEventListener('gamepadconnected', () => { if (!testing) begin.textContent = 'Click, or press any button, to begin'; });
   // Patch may ask for less to be drawn on a PC that struggles: it lowers the pixel ratio the page sees, so the view is fitted again
-  window.patch?.addEventListener?.('qualitychange', () => { renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); fitView(); });
+  window.patch?.addEventListener?.('qualitychange', () => { renderer.setPixelRatio(graphics.ratio); fitView(); });
   // ready: the bar is full, and they are asked to begin
   ready = true;
   bar?.style.setProperty('--p', 1);

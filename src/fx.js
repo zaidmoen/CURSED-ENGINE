@@ -130,6 +130,8 @@ class Pool {
       p.set(o.p, i * 3); v.set(o.v, i * 3); size.set(o.size, i * 2); col.set(o.col, i * 4); rot.set(o.rot, i * 2);
       max[i] = o.max; life[i] = o.max - 1e-3 - dt; kind[i] = o.kind; seed[i] = o.seed; drag[i] = o.drag; grav[i] = o.grav; wind[i] = o.wind;
     }
+    let drawn = 0;
+    const view = this.view;
     for (let i = 0; i < this.n;) {
       life[i] += dt;
       // (time wound back: one that goes back past its beginning is gone, as one that reaches its end is)
@@ -171,14 +173,31 @@ class Pool {
       p[a] += v[a] * dt; p[a + 1] += v[a + 1] * dt; p[a + 2] += v[a + 2] * dt;
       rot[i * 2] += rot[i * 2 + 1] * dt;
       const t = life[i] / max[i];
-      A[i * 4] = p[a]; A[i * 4 + 1] = p[a + 1]; A[i * 4 + 2] = p[a + 2]; A[i * 4 + 3] = size[i * 2] + (size[i * 2 + 1] - size[i * 2]) * t;
-      B[i * 4] = t; B[i * 4 + 1] = seed[i]; B[i * 4 + 2] = kind[i]; B[i * 4 + 3] = rot[i * 2];
-      C[i * 4] = col[i * 4]; C[i * 4 + 1] = col[i * 4 + 1]; C[i * 4 + 2] = col[i * 4 + 2]; C[i * 4 + 3] = col[i * 4 + 3];
-      D[a] = v[a]; D[a + 1] = v[a + 1]; D[a + 2] = v[a + 2];
+      // Compact only the GPU stream. Off-screen particles still integrate and rewind.
+      const radius = size[i * 2] + (size[i * 2 + 1] - size[i * 2]) * t;
+      if (view) {
+        const bound = view.bound;
+        bound.center.fromArray(p, a);
+        bound.radius = radius * 3 + 2;
+        const distance = view.eye.distanceTo(bound.center);
+        const lod = THREE.MathUtils.smoothstep(distance, 18, 105);
+        if (!view.frustum.intersectsSphere(bound) ||
+            (radius < 0.6 && seed[i] > view.density + (1 - view.density) * (1 - lod) * 0.75)) {
+          i++;
+          continue;
+        }
+      }
+      const b = drawn * 4, d = drawn * 3;
+      A[b] = p[a]; A[b + 1] = p[a + 1]; A[b + 2] = p[a + 2]; A[b + 3] = radius;
+      B[b] = t; B[b + 1] = seed[i]; B[b + 2] = kind[i]; B[b + 3] = rot[i * 2];
+      C[b] = col[i * 4]; C[b + 1] = col[i * 4 + 1]; C[b + 2] = col[i * 4 + 2]; C[b + 3] = col[i * 4 + 3];
+      D[d] = v[a]; D[d + 1] = v[a + 1]; D[d + 2] = v[a + 2];
+      drawn++;
       i++;
     }
-    this.geometry.instanceCount = this.n;
-    for (const at of [this.iA, this.iB, this.iC, this.iD]) { at.clearUpdateRanges?.(); at.addUpdateRange?.(0, this.n * at.itemSize); at.needsUpdate = true; }
+    this.geometry.instanceCount = drawn;
+    if (!drawn) return;
+    for (const at of [this.iA, this.iB, this.iC, this.iD]) { at.clearUpdateRanges?.(); at.addUpdateRange?.(0, drawn * at.itemSize); at.needsUpdate = true; }
   }
 }
 
@@ -188,10 +207,25 @@ export function createFx(air) {
   // not slowed when the world is: see `update`.)
   const gale = new Pool(7000, false);
   for (const pool of [light, soft, gale]) { air.share(pool.mesh.material); pool.mesh.material.uniforms = Object.fromEntries(Object.keys(U).map((k) => [k, U[k]])); }
+  const view = { frustum: new THREE.Frustum(), bound: new THREE.Sphere(), matrix: new THREE.Matrix4() };
+  const pools = [light, soft, gale];
   group.add(soft.mesh, gale.mesh, light.mesh);
   const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
   return {
     group, rnd,
+    setView(camera, density) {
+      view.eye = camera.position;
+      view.density = density;
+      view.frustum.setFromProjectionMatrix(view.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      for (const pool of pools) pool.view = view;
+    },
+    get drawn() { return pools.reduce((sum, pool) => sum + pool.geometry.instanceCount, 0); },
+    dispose() {
+      for (const pool of pools) {
+        pool.geometry.dispose();
+        pool.mesh.material.dispose();
+      }
+    },
     /** A place every mark is drawn to: { x, y, z, pull, swirl, kill, range }, or null. */
     attract: null,
     get count() { return light.n + soft.n + gale.n; },
