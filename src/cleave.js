@@ -48,7 +48,7 @@ const WIDE = 14, PUNCH = 15;
 
 const V = () => new THREE.Vector3();
 
-export function createCleave({ air, world, ruin, fx, scene, camera, heard }) {
+export function createCleave({ air, world, ruin, fx, scene, camera, heard, onCut }) {
   const U = air.uniforms;
   U.uCut.value.set(0, 1, 0, -1e4); U.uCutGlow.value.set(0, SEAM_W, 0, 0);
 
@@ -246,6 +246,7 @@ export function createCleave({ air, world, ruin, fx, scene, camera, heard }) {
     // which way the halves go: down the sheet if it slopes; along the stroke if it lies flat
     const down = tmp2.set(0, -1, 0).addScaledVector(nu, nu.y);
     const slide = down.length() > 0.3 ? down.normalize() : along(1, V()).sub(along(0, V())).addScaledVector(nu, -0).normalize();
+    onCut?.({ eye, n: nu, e1, e2, theta, reach: REACH });
     const r = ruin?.cleave?.({ eye, n: nu, e1, e2, theta, reach: REACH, slide }) ?? { welds: 0, pieces: 0, trees: 0 };
     // (the sheet and the way down it, kept: what they were worked out in is used again below)
     const sheetN = nu.clone(), sheetWay = slide.clone();
