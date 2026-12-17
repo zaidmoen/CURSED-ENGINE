@@ -4,7 +4,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
 // Optional survival prototype. All geometry is original and procedural.
 export function createSurvival({ scene, world, walker, blast, hole, twister }) {
-  const enemies = [], limit = 50;
+  const enemies = [], limit = 500;
   const rigs = [], loader = new GLTFLoader();
   let disposed = false;
   for (const name of ['Zombie_Basic','Zombie_Chubby']) loader.load(import.meta.env.BASE_URL+'zombies/'+name+'.gltf', gltf => { if (!disposed) rigs.push(gltf); }, undefined, err => console.warn('Zombie rig unavailable',err));
@@ -19,7 +19,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
     e.visual={root,inner,mixer,actions,current:null};scene.add(root);
   }
   function removeVisual(e){const v=e.visual;if(!v)return;v.mixer.stopAllAction();v.mixer.uncacheRoot(v.inner);v.root.removeFromParent();e.visual=null;}
-  function animate(e,dt){attach(e);const v=e.visual;if(!v)return false;v.root.position.set(e.x,e.y,e.z);v.root.rotation.set(e.airborne?Math.sin(e.phase+e.y*.7)*.65:0,e.yaw,e.airborne?Math.cos(e.phase+e.y*.8)*.8:0,'YXZ');v.root.scale.setScalar(e.scale);const name=e.airborne?'Jump_Idle':e.stun>0?'HitReact':e.hit>.65?'Idle_Attack':e.moving<.15?'Idle':e.type==='runner'?'Run':'Walk';const next=v.actions[name];if(next&&v.current!==name){const prev=v.actions[v.current];next.reset().play();if(prev)next.crossFadeFrom(prev,.18,false);v.current=name;}v.mixer.update(dt*(e.slow>0?.3:1));return true;}
+  function animate(e,dt){if(!e.near){removeVisual(e);return false;}attach(e);const v=e.visual;if(!v)return false;v.root.position.set(e.x,e.y,e.z);v.root.rotation.set(e.airborne?Math.sin(e.phase+e.y*.7)*.65:0,e.yaw,e.airborne?Math.cos(e.phase+e.y*.8)*.8:0,'YXZ');v.root.scale.setScalar(e.scale);const name=e.airborne?'Jump_Idle':e.stun>0?'HitReact':e.hit>.65?'Idle_Attack':e.moving<.15?'Idle':e.type==='runner'?'Run':'Walk';const next=v.actions[name];if(next&&v.current!==name){const prev=v.actions[v.current];next.reset().play();if(prev)next.crossFadeFrom(prev,.18,false);v.current=name;}v.mixer.update(dt*(e.slow>0?.3:1));return true;}
 
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.92 });
@@ -30,9 +30,10 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   const hud = document.createElement('div');
   Object.assign(hud.style, {position:'fixed', top:'24px', left:'24px', zIndex:'8', pointerEvents:'none', color:'#fff', background:'#10141ddd', padding:'14px 20px', border:'1px solid #65736a', font:'bold 15px system-ui', whiteSpace:'pre-line'});
   document.body.append(hud);
+  let combo=0, comboTime=0, fusion='', fusionTime=0;
   let wave=0, health=100, kills=0, pending=0, delay=2, spawnDelay=0, age=0, lastBlast=false;
   const distance = (e,p) => Math.hypot(e.x-p.x,e.z-p.z);
-  function reset() { enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
+  function reset() { combo=0;comboTime=0;fusion='';fusionTime=0; enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
   function spawn() {
     const p=walker.feet, a=Math.random()*Math.PI*2, r=18+Math.random()*10;
     const type=wave%5===0 && pending===1?'titan':wave>1 && Math.random()<0.3?'runner':'walker';
@@ -46,7 +47,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       if(push && d>0.01) {e.vx+=(e.x-p.x)/d*push*5; e.vz+=(e.z-p.z)/d*push*5; if(push>1){e.vy=Math.max(e.vy,push*2);e.airborne=true;} } if(damage>=20)e.stun=.35;
     }
   }
-  function fireHit(p,big) { area(p,2.5+big*4,55+big*90); }
+  function fireHit(p,big) { area(p,2.5+big*4,55+big*90,0,2); if(twister.phase==='live'&&distance(p,twister.base)<15){fusion='INFERNO VORTEX';fusionTime=5;} }
   function windHit(g,dt) { area(g, g.wide*0.65, 22*dt,0,7*dt); }
   function cutHit({eye,n,e1,e2,theta,reach}) {
     for(const e of enemies) {
@@ -84,13 +85,13 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   }
   function update(dt,cast) {
     if(dt>0 && health>0) {
-      age+=dt;
-      if(!enemies.length && !pending) {delay-=dt;if(delay<=0){wave++;pending=Math.min(90,6+(wave-1)*4);delay=3;}}
+      age+=dt;comboTime-=dt;if(comboTime<=0)combo=0;fusionTime=Math.max(0,fusionTime-dt);
+      if(!enemies.length && !pending) {delay-=dt;if(delay<=0){wave++;pending=Math.min(2000,50*Math.pow(1.65,wave-1)|0);delay=3;}}
       spawnDelay-=dt;
-      if(pending && spawnDelay<=0 && enemies.length<limit){spawn();pending--;spawnDelay=Math.max(.35,2*Math.pow(.9,wave-1));}
-      if(cast?.pour==='frost' && cast.target) area(cast.target,cast.spread,45*dt,1.5);
+      if(pending && spawnDelay<=0 && enemies.length<limit){for(let j=0;j<Math.min(8,pending,limit-enemies.length);){spawn();pending--;j++;}spawnDelay=Math.max(.035,.12*Math.pow(.85,wave-1));}
+      if(cast?.pour==='frost' && cast.target){area(cast.target,cast.spread,45*dt,1.5);if(twister.phase==='live'&&distance(cast.target,twister.base)<15){fusion='ABSOLUTE ZERO';fusionTime=5;}}
       const boom=blast.phase==='boom';
-      if(boom&&!lastBlast) area(blast.centre,22,220,0,3);
+      if(boom&&!lastBlast){const collapse=hole.phase==='open'||hole.phase==='shut'||hole.phase==='burst';area(blast.centre,collapse?35:22,collapse?380:220,0,collapse?7:3);if(collapse){fusion='VOID COLLAPSE';fusionTime=5;area(hole.centre,25,300,0,6);}}
       lastBlast=boom;
       for(const e of enemies){
         e.captured=false;
@@ -106,11 +107,14 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
           e.vz+=(dz*inv*pull+dx*inv*spin)*strength*dt;
           e.vy+=THREE.MathUtils.clamp((targetY-e.y)*5,-15,30)*dt;
           e.captured=true;e.airborne=true;e.stun=.25;
-          e.hp-=dt*(singular?28:12);
+          e.hp-=dt*(singular?28:fusionTime>0&&fusion==='INFERNO VORTEX'?65:fusionTime>0&&fusion==='ABSOLUTE ZERO'?40:12);if(tornado&&fusionTime>0&&fusion==='ABSOLUTE ZERO')e.slow=2;
           if(singular&&Math.hypot(dx,dz,e.y-c.y)<Math.max(.65,hole.radius*.55))e.hp-=100*dt;
         }
       }
       const p=walker.feet;
+      const cells=new Map(), cellSize=3;
+      for(const e of enemies){const k=Math.floor(e.x/cellSize)+','+Math.floor(e.z/cellSize);if(!cells.has(k))cells.set(k,[]);cells.get(k).push(e);}
+      const nearest=enemies.filter(e=>e.hp>0).sort((a,b)=>distance(a,p)-distance(b,p)).slice(0,40);const near=new Set(nearest);for(const e of enemies)e.near=near.has(e);
       for(const e of enemies) {
         if(e.hp<=0) continue;
         e.stun=Math.max(0,e.stun-dt);
@@ -128,7 +132,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
         let vx=0,vz=0;
         if(d>1.1*e.scale && e.stun<=0){const speed=e.speed*(e.slow>0?.3:1);vx=dx/d*speed;vz=dz/d*speed;}
         // Bounded local separation keeps the horde from occupying one point.
-        for(const other of enemies){if(other===e||other.hp<=0)continue;const sx=e.x-other.x,sz=e.z-other.z,sd=Math.hypot(sx,sz),gap=.65*(e.scale+other.scale);if(sd>0.001&&sd<gap){const force=(1-sd/gap)*2.8;vx+=sx/sd*force;vz+=sz/sd*force;}}
+        for(let ix=-1;ix<=1;ix++)for(let iz=-1;iz<=1;iz++)for(const other of cells.get((Math.floor(e.x/cellSize)+ix)+','+(Math.floor(e.z/cellSize)+iz))||[]){if(other===e||other.hp<=0)continue;const sx=e.x-other.x,sz=e.z-other.z,sd=Math.hypot(sx,sz),gap=.65*(e.scale+other.scale);if(sd>0.001&&sd<gap){const force=(1-sd/gap)*2.8;vx+=sx/sd*force;vz+=sz/sd*force;}}
         const speed=Math.hypot(vx,vz),cap=e.speed*1.2;
         if(speed>cap){vx*=cap/speed;vz*=cap/speed;}
         const nx=e.x+vx*dt,nz=e.z+vz*dt;
@@ -139,10 +143,10 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
         e.y=world.ground(e.x,e.z);
         if(e.stun<=0 && d<1.6*e.scale && Math.abs(p.y-e.y)<2*e.scale && e.hit===0){health=Math.max(0,health-(e.type==='titan'?18:7));e.hit=1.1;}
       }
-      for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){removeVisual(enemies[i]);enemies.splice(i,1);kills++;}
+      for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){removeVisual(enemies[i]);enemies.splice(i,1);kills++;combo++;comboTime=5;}
     }
     draw(health>0?dt:0);
-    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
+    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length)+'\nCOMBO × '+combo+'  '+(combo>=100?'SSS':combo>=50?'S':combo>=20?'A':'')+(fusionTime>0?'\n'+fusion:''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
   }
   return {update,reset,fireHit,windHit,cutHit,dispose(){disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
 }
