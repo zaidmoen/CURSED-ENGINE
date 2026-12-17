@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { createEclipse, ECLIPSE_DURATION, ECLIPSE_COOLDOWN } from './eclipse.js';
-import { createPrism, PRISM_DURATION, PRISM_COOLDOWN } from './prism.js';
 import { MAX_ALIVE, SPELL_POWER as P, ULTIMATE_LOCK, UPGRADE_CAP, wavePlan, chooseEnemy, enemyStats, ascensionFor, damageMultiplier, maxHealth, energyForKill, killScore } from './survival-balance.js';
 import { createCursedVFX } from './cursed-vfx.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -10,7 +9,8 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 export function createSurvival({ scene, world, walker, blast, hole, twister, air, fx }) {
   const enemies = [], limit = MAX_ALIVE;
   const eclipse=createEclipse(scene,world,air,fx);
-  const prism=createPrism(scene,world,fx);
+  let colossus=null, colossusHits=0;
+  function setColossus(giant){colossus=giant;}
   const vfx=createCursedVFX(scene,(x,z)=>world.ground(x,z));
   const rigs = [], loader = new GLTFLoader();
   let disposed = false;
@@ -51,9 +51,9 @@ export function createSurvival({ scene, world, walker, blast, hole, twister, air
   }
   function clearEffects(){for(const e of effects){e.m.removeFromParent();if(e.bolt)e.m.geometry.dispose();e.m.material.dispose();}effects.length=0;for(const m of meteors){m.mesh.removeFromParent();m.mesh.material.dispose();}meteors.length=0;}
   function tickUltimate(dt){
-    if(request==='KeyB'){if(energy>=100&&ultimateLock<=0&&ultimateTime<=0&&!prism.active&&prism.begin(walker.feet,walker.yaw,enemies)){energy=0;ultimate='PRISM RUPTURE';ultimateTime=PRISM_DURATION;ultimateLock=PRISM_COOLDOWN;playerInvuln=Math.max(playerInvuln,7.1);}request='';}
-    if(request==='KeyV'){if(energy>=100&&ultimateLock<=0&&ultimateTime<=0&&!eclipse.active&&eclipse.begin(walker.feet,enemies)){energy=0;ultimate='ECLIPSE VERDICT';ultimateTime=ECLIPSE_DURATION;ultimateLock=ECLIPSE_COOLDOWN;playerInvuln=Math.max(playerInvuln,10.6);}request='';}
-    if(request&&energy>=100&&ultimateTime<=0&&ultimateLock<=0){
+    if(request==='KeyB'){if(energy>=100&&ultimateLock<=0&&ultimateTime<=0&&colossus?.beginUltimate(walker.feet,walker.yaw)){energy=0;ultimate='COLOSSUS';ultimateTime=5.2;ultimateLock=16;playerInvuln=Math.max(playerInvuln,4.2);colossusHits=0;}request='';}
+    if(request==='KeyV'){if(energy>=100&&ultimateLock<=0&&ultimateTime<=0&&!colossus?.automatic&&!eclipse.active&&eclipse.begin(walker.feet,enemies)){energy=0;ultimate='ECLIPSE VERDICT';ultimateTime=ECLIPSE_DURATION;ultimateLock=ECLIPSE_COOLDOWN;playerInvuln=Math.max(playerInvuln,10.6);}request='';}
+    if(request&&energy>=100&&ultimateTime<=0&&ultimateLock<=0&&!colossus?.automatic){
       energy=0;ultimateLock=ULTIMATE_LOCK;ultimate=request==='KeyZ'?'METEOR JUDGMENT':request==='KeyX'?'GRAVITY REVERSAL':'CHAIN JUDGMENT';ultimateTime=ultimate==='GRAVITY REVERSAL'?4:ultimate==='METEOR JUDGMENT'?5:1.5;meteorClock=0;
       const p=walker.feet;
       if(ultimate==='CHAIN JUDGMENT'){
@@ -83,7 +83,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister, air
     upgrades[k]++;skillPoints--;if(k==='vitality')health=Math.min(hpMax(),health+20);
   }
   const distance = (e,p) => Math.hypot(e.x-p.x,e.z-p.z);
-  function reset() { eclipse.reset();prism.reset();event='';eventTime=0;nextEvent=45;ascension=0;shattered=0;vfx.reset();clearEffects();energy=0;ultimate='';ultimateTime=0;request='';combo=0;comboTime=0;fusion='';fusionTime=0; enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false;ultimateLock=0;upgradeRequest='';plan=wavePlan(1);skillPoints=score=playerInvuln=peakCombo=0;waveRewarded=true;growthBudget=25;upgrades.power=upgrades.vitality=upgrades.focus=0; }
+  function reset() { eclipse.reset();colossus?.clear();colossusHits=0;event='';eventTime=0;nextEvent=45;ascension=0;shattered=0;vfx.reset();clearEffects();energy=0;ultimate='';ultimateTime=0;request='';combo=0;comboTime=0;fusion='';fusionTime=0; enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false;ultimateLock=0;upgradeRequest='';plan=wavePlan(1);skillPoints=score=playerInvuln=peakCombo=0;waveRewarded=true;growthBudget=25;upgrades.power=upgrades.vitality=upgrades.focus=0; }
   function spawn() {
     const p=walker.feet, type=chooseEnemy(wave,pending,plan.total,Math.random()), stats=enemyStats(type,wave);
     let chosen=null,fallback=null;
@@ -106,6 +106,31 @@ export function createSurvival({ scene, world, walker, blast, hole, twister, air
       if(push>=3&&e.slow>0&&damage>=100){e.hp-=90*powerScale();shattered++;} e.hp-=damage*powerScale(); e.slow=Math.max(e.slow,slow);
       if(push && d>0.01) {e.vx+=(e.x-p.x)/d*push*5; e.vz+=(e.z-p.z)/d*push*5; if(push>1){e.vy=Math.max(e.vy,push*2);e.airborne=true;} } if(damage>=20)e.stun=.35;
     }
+  }
+  // Damage is triggered by the real staff impact, not an independent timer.
+  function colossusHit({point,start,forward,ultimate:powered}){
+    if(health<=0)return;
+    const ax=start.x,az=start.z,dx=point.x-ax,dz=point.z-az,len2=dx*dx+dz*dz;
+    let hits=0;
+    for(const e of enemies){
+      if(e.hp<=0||e.colossusDeath>0)continue;
+      const x=e.x-point.x,z=e.z-point.z,dist=Math.hypot(x,z);
+      const t=len2>1e-6?THREE.MathUtils.clamp(((e.x-ax)*dx+(e.z-az)*dz)/len2,0,1):0;
+      const staffDist=Math.hypot(e.x-ax-t*dx,e.z-az-t*dz);
+      const along=x*forward.x+z*forward.z,across=Math.abs(x*forward.z-z*forward.x);
+      const radius=powered?24:15;
+      const corridor=powered?7:4.5;
+      const gash=along>=0&&along<=30&&across<corridor;
+      if(dist>radius&&staffDist>corridor&&!gash)continue;
+      const power=powered?1:.55;
+      const damage=Math.max(dist<=radius?900*(1-.65*dist/radius):0,staffDist<=corridor?620:0,gash?510:0)*power*powerScale();
+      const away=dist>.01?1/dist:0;
+      e.vx=(dist>.01?x*away:forward.x)*18;e.vz=(dist>.01?z*away:forward.z)*18;
+      e.vy=12+8*(1-Math.min(1,dist/radius));e.airborne=true;e.stun=1.1;e.attackWindup=0;
+      if(damage>=e.hp){e.hp=1;e.colossusDeath=.52;}else e.hp-=damage;
+      hits++;
+    }
+    if(powered)colossusHits=hits;
   }
   function fireHit(p,big) { area(p,P.fire.radius+big*P.fire.chargeRadius,P.fire.base+big*P.fire.charge,0,2+big*2); if(twister.phase==='live'&&distance(p,twister.base)<15){fusion='INFERNO VORTEX';fusionTime=5;} }
   function windHit(g,dt) { area(g, g.wide*0.65, P.wind.dps*dt,0,P.wind.push*dt); }
@@ -145,7 +170,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister, air
   }
   function update(dt,cast) {
     if(dt>0 && health>0) {
-      spendUpgrade();playerInvuln=Math.max(0,playerInvuln-dt);tickUltimate(dt);eclipse.update(dt,enemies);prism.update(dt,enemies);age+=dt;ascension=ascensionFor(kills);eventTime=Math.max(0,eventTime-dt);if(eventTime===0&&age>=nextEvent){event=['BLOOD MOON','GRAVITY STORM','CURSED SURGE'][Math.floor(Math.random()*3)];eventTime=18;nextEvent=age+55;}if(eventTime>0&&event==='CURSED SURGE'&&ultimateLock<=0)energy=Math.min(100,energy+dt*4);comboTime-=dt;if(comboTime<=0)combo=0;fusionTime=Math.max(0,fusionTime-dt);
+      spendUpgrade();playerInvuln=Math.max(0,playerInvuln-dt);tickUltimate(dt);eclipse.update(dt,enemies);age+=dt;ascension=ascensionFor(kills);eventTime=Math.max(0,eventTime-dt);if(eventTime===0&&age>=nextEvent){event=['BLOOD MOON','GRAVITY STORM','CURSED SURGE'][Math.floor(Math.random()*3)];eventTime=18;nextEvent=age+55;}if(eventTime>0&&event==='CURSED SURGE'&&ultimateLock<=0)energy=Math.min(100,energy+dt*4);comboTime-=dt;if(comboTime<=0)combo=0;fusionTime=Math.max(0,fusionTime-dt);
       if(!enemies.length && !pending) {
         if(!waveRewarded){waveRewarded=true;skillPoints+=wave%5===0?2:1;score+=wave*100;health=Math.min(hpMax(),health+hpMax()*plan.recover);delay=plan.breakSeconds;}
         delay-=dt;if(delay<=0){wave++;plan=wavePlan(wave);pending=plan.total;waveRewarded=false;growthBudget=25+upgrades.vitality*2;spawnDelay=0;}
@@ -158,8 +183,9 @@ export function createSurvival({ scene, world, walker, blast, hole, twister, air
       if(boom&&!lastBlast){vfx.solar(blast.centre);const collapse=hole.phase==='open'||hole.phase==='shut'||hole.phase==='burst';area(blast.centre,collapse?P.explosion.fusionRadius:P.explosion.radius,collapse?P.explosion.fusionDamage:P.explosion.damage,0,collapse?7:3);if(collapse){fusion='VOID COLLAPSE';fusionTime=5;area(hole.centre,25,300,0,6);}}
       lastBlast=boom;
       for(const e of enemies){
+        if(e.colossusDeath>0){e.colossusDeath-=dt;if(e.colossusDeath<=0){e.hp=0;continue;}}
         e.captured=false;
-        if(eclipse.holds(e)||prism.holds(e))continue;
+        if(eclipse.holds(e))continue;
         if(eventTime>0&&event==='GRAVITY STORM'&&Math.sin(age*2+e.phase)>.85){e.vy+=12*dt;e.airborne=true;}
         if(ultimate==='GRAVITY REVERSAL'&&ultimateTime>0&&distance(e,walker.feet)<35){e.gravityUlt=true;e.captured=true;e.airborne=true;e.vy+=24*dt;e.vy=Math.min(e.vy,10);e.stun=.5;e.hp-=25*powerScale()*dt;}
         else if(e.gravityUlt){e.gravityUlt=false;e.airborne=true;e.vy=-20;e.hp-=70*powerScale();e.stun=.65;}
@@ -185,7 +211,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister, air
       const nearest=enemies.filter(e=>e.hp>0).sort((a,b)=>distance(a,p)-distance(b,p)).slice(0,40);const near=new Set(nearest);for(const e of enemies)e.near=near.has(e);
       for(const e of enemies) {
         if(e.hp<=0) continue;
-        if(eclipse.holds(e)||prism.holds(e))continue;
+        if(eclipse.holds(e))continue;
         e.stun=Math.max(0,e.stun-dt);e.hit=Math.max(0,e.hit-dt);
         if(e.stun>0)e.attackWindup=0;
         if(e.airborne||e.captured||Math.hypot(e.vx,e.vz)>.25){
@@ -220,10 +246,10 @@ export function createSurvival({ scene, world, walker, blast, hole, twister, air
       }
       for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){const e=enemies[i];removeVisual(e);enemies.splice(i,1);kills++;combo++;peakCombo=Math.max(peakCombo,combo);score+=killScore(e.type,combo);energy=Math.min(100,energy+energyForKill(wave,upgrades.focus,e.type,ultimateLock>0));comboTime=5;}
     }
-    if(health<=0){if(eclipse.active)eclipse.reset();if(prism.active)prism.reset();}
+    if(health<=0){if(eclipse.active)eclipse.reset();if(colossus?.automatic)colossus.clear();}
     vfx.update(Math.max(0,dt));draw(health>0?dt:0);
     const phase=waveRewarded?'NEXT WAVE IN '+Math.ceil(Math.max(0,delay))+'s':'HORDE '+enemies.length+' / '+plan.alive;
-    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+Math.ceil(health)+'/'+hpMax()+'  •  Kills '+kills+'\n'+phase+'  •  Remaining '+(pending+enemies.length)+'\nSCORE '+score.toLocaleString()+'  •  COMBO × '+combo+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+Math.floor(energy)+'% '+(ultimateLock>0?' • LOCK '+Math.ceil(ultimateLock)+'s':'')+'\n[Z] Meteor  [X] Gravity  [C] Chain  [V] Eclipse  [B] Prism'+(eclipse.active?'\n'+eclipse.phase+' · '+eclipse.remaining.toFixed(1)+'s  |  HITS '+eclipse.strikes+'/'+eclipse.count:'')+(prism.active?'\n'+prism.phase+' · '+prism.remaining.toFixed(1)+'s  |  HITS '+prism.strikes+'/'+prism.count:'')+(ultimateTime>0?'\n'+ultimate:'')+'\n'+['DORMANT','AWAKENING','OVERDRIVE','GOD ASCENSION'][ascension]+'  •  SHATTERS '+shattered+'\nSKILL POINTS '+skillPoints+'\n[J] Power '+upgrades.power+'  [K] Vitality '+upgrades.vitality+'  [L] Focus '+upgrades.focus+(eventTime>0?'\n'+event+'  '+Math.ceil(eventTime)+'s':''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nScore '+score.toLocaleString()+'  •  Best combo '+peakCombo+'\nPress R to restart';
+    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+Math.ceil(health)+'/'+hpMax()+'  •  Kills '+kills+'\n'+phase+'  •  Remaining '+(pending+enemies.length)+'\nSCORE '+score.toLocaleString()+'  •  COMBO × '+combo+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+Math.floor(energy)+'% '+(ultimateLock>0?' • LOCK '+Math.ceil(ultimateLock)+'s':'')+'\n[Z] Meteor  [X] Gravity  [C] Chain  [V] Eclipse  [B] Colossus'+(eclipse.active?'\n'+eclipse.phase+' · '+eclipse.remaining.toFixed(1)+'s  |  HITS '+eclipse.strikes+'/'+eclipse.count:'')+(colossus?.automatic?'\nCOLOSSUS · '+colossus.phase.toUpperCase()+'  |  HITS '+colossusHits:'')+(ultimateTime>0?'\n'+ultimate:'')+'\n'+['DORMANT','AWAKENING','OVERDRIVE','GOD ASCENSION'][ascension]+'  •  SHATTERS '+shattered+'\nSKILL POINTS '+skillPoints+'\n[J] Power '+upgrades.power+'  [K] Vitality '+upgrades.vitality+'  [L] Focus '+upgrades.focus+(eventTime>0?'\n'+event+'  '+Math.ceil(eventTime)+'s':''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nScore '+score.toLocaleString()+'  •  Best combo '+peakCombo+'\nPress R to restart';
   }
-  return {update,reset,fireHit,windHit,cutHit,eclipse,prism,get cinematic(){return prism.active?prism:eclipse;},dispose(){eclipse.dispose();prism.dispose();vfx.dispose();window.removeEventListener('keydown',key);clearEffects();ringGeo.dispose();meteorGeo.dispose();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
+  return {update,reset,fireHit,windHit,cutHit,colossusHit,setColossus,eclipse,get cinematic(){return eclipse;},dispose(){eclipse.dispose();vfx.dispose();window.removeEventListener('keydown',key);clearEffects();ringGeo.dispose();meteorGeo.dispose();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
 }
