@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createEclipse, ECLIPSE_DURATION } from './eclipse.js';
+import { createEclipse, ECLIPSE_DURATION, ECLIPSE_COOLDOWN } from './eclipse.js';
 import { MAX_ALIVE, SPELL_POWER as P, ULTIMATE_LOCK, UPGRADE_CAP, wavePlan, chooseEnemy, enemyStats, ascensionFor, damageMultiplier, maxHealth, energyForKill, killScore } from './survival-balance.js';
 import { createCursedVFX } from './cursed-vfx.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -49,7 +49,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister, air
   }
   function clearEffects(){for(const e of effects){e.m.removeFromParent();if(e.bolt)e.m.geometry.dispose();e.m.material.dispose();}effects.length=0;for(const m of meteors){m.mesh.removeFromParent();m.mesh.material.dispose();}meteors.length=0;}
   function tickUltimate(dt){
-    if(request==='KeyV'){if(energy>=100&&ultimateLock<=0&&ultimateTime<=0&&!eclipse.active&&eclipse.begin(walker.feet,enemies)){energy=0;ultimate='ECLIPSE VERDICT';ultimateTime=ECLIPSE_DURATION;ultimateLock=ULTIMATE_LOCK;playerInvuln=Math.max(playerInvuln,4.7);}request='';}
+    if(request==='KeyV'){if(energy>=100&&ultimateLock<=0&&ultimateTime<=0&&!eclipse.active&&eclipse.begin(walker.feet,enemies)){energy=0;ultimate='ECLIPSE VERDICT';ultimateTime=ECLIPSE_DURATION;ultimateLock=ECLIPSE_COOLDOWN;playerInvuln=Math.max(playerInvuln,10.6);}request='';}
     if(request&&energy>=100&&ultimateTime<=0&&ultimateLock<=0){
       energy=0;ultimateLock=ULTIMATE_LOCK;ultimate=request==='KeyZ'?'METEOR JUDGMENT':request==='KeyX'?'GRAVITY REVERSAL':'CHAIN JUDGMENT';ultimateTime=ultimate==='GRAVITY REVERSAL'?4:ultimate==='METEOR JUDGMENT'?5:1.5;meteorClock=0;
       const p=walker.feet;
@@ -220,7 +220,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister, air
     if(health<=0 && eclipse.active)eclipse.reset();
     vfx.update(Math.max(0,dt));draw(health>0?dt:0);
     const phase=waveRewarded?'NEXT WAVE IN '+Math.ceil(Math.max(0,delay))+'s':'HORDE '+enemies.length+' / '+plan.alive;
-    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+Math.ceil(health)+'/'+hpMax()+'  •  Kills '+kills+'\n'+phase+'  •  Remaining '+(pending+enemies.length)+'\nSCORE '+score.toLocaleString()+'  •  COMBO × '+combo+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+Math.floor(energy)+'% '+(ultimateLock>0?' • LOCK '+Math.ceil(ultimateLock)+'s':'')+'\n[Z] Meteor  [X] Gravity  [C] Chain  [V] Eclipse'+(eclipse.active?'\nECLIPSE '+eclipse.strikes+'/'+eclipse.count:'')+(ultimateTime>0?'\n'+ultimate:'')+'\n'+['DORMANT','AWAKENING','OVERDRIVE','GOD ASCENSION'][ascension]+'  •  SHATTERS '+shattered+'\nSKILL POINTS '+skillPoints+'\n[J] Power '+upgrades.power+'  [K] Vitality '+upgrades.vitality+'  [L] Focus '+upgrades.focus+(eventTime>0?'\n'+event+'  '+Math.ceil(eventTime)+'s':''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nScore '+score.toLocaleString()+'  •  Best combo '+peakCombo+'\nPress R to restart';
+    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+Math.ceil(health)+'/'+hpMax()+'  •  Kills '+kills+'\n'+phase+'  •  Remaining '+(pending+enemies.length)+'\nSCORE '+score.toLocaleString()+'  •  COMBO × '+combo+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+Math.floor(energy)+'% '+(ultimateLock>0?' • LOCK '+Math.ceil(ultimateLock)+'s':'')+'\n[Z] Meteor  [X] Gravity  [C] Chain  [V] Eclipse'+(eclipse.active?'\n'+eclipse.phase+' · '+eclipse.remaining.toFixed(1)+'s  |  HITS '+eclipse.strikes+'/'+eclipse.count:'')+(ultimateTime>0?'\n'+ultimate:'')+'\n'+['DORMANT','AWAKENING','OVERDRIVE','GOD ASCENSION'][ascension]+'  •  SHATTERS '+shattered+'\nSKILL POINTS '+skillPoints+'\n[J] Power '+upgrades.power+'  [K] Vitality '+upgrades.vitality+'  [L] Focus '+upgrades.focus+(eventTime>0?'\n'+event+'  '+Math.ceil(eventTime)+'s':''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nScore '+score.toLocaleString()+'  •  Best combo '+peakCombo+'\nPress R to restart';
   }
   return {update,reset,fireHit,windHit,cutHit,eclipse,dispose(){eclipse.dispose();vfx.dispose();window.removeEventListener('keydown',key);clearEffects();ringGeo.dispose();meteorGeo.dispose();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
 }
