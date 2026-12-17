@@ -5,9 +5,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
 // Optional survival prototype. All geometry is original and procedural.
-export function createSurvival({ scene, world, walker, blast, hole, twister, air }) {
+export function createSurvival({ scene, world, walker, blast, hole, twister, air, fx }) {
   const enemies = [], limit = 500;
-  const coffin=createCoffin(scene,world,air);
+  const coffin=createCoffin(scene,world,air,fx);
   const vfx=createCursedVFX(scene,(x,z)=>world.ground(x,z));
   const rigs = [], loader = new GLTFLoader();
   let disposed = false;
