@@ -62,10 +62,11 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
     for(let i=meteors.length-1;i>=0;i--){const m=meteors[i];m.t-=dt;const k=Math.max(0,m.t/.65);m.mesh.position.set(m.x+6*k,m.y+24*k*k,m.z);m.mesh.rotation.y+=dt*5;if(m.t<=0){m.mesh.removeFromParent();m.mesh.material.dispose();area(m,9,180,0,5);vfx.impact(m,9,0xff9944);effect({...m,y:m.y+.12},12,0xff5522);effect({...m,y:m.y+.2},7,0xffdd88,.35);meteors.splice(i,1);}}
     for(let i=effects.length-1;i>=0;i--){const e=effects[i];e.life-=dt;if(e.life<=0){e.m.removeFromParent();if(e.bolt)e.m.geometry.dispose();e.m.material.dispose();effects.splice(i,1);}else{if(!e.bolt)e.m.scale.setScalar(.2+e.r*(1-e.life/e.max));e.m.material.opacity=.65*e.life/e.max;}}
   }
+  let event='', eventTime=0, nextEvent=45, ascension=0, shattered=0;
   let combo=0, comboTime=0, fusion='', fusionTime=0;
   let wave=0, health=100, kills=0, pending=0, delay=2, spawnDelay=0, age=0, lastBlast=false;
   const distance = (e,p) => Math.hypot(e.x-p.x,e.z-p.z);
-  function reset() { vfx.reset();clearEffects();energy=0;ultimate='';ultimateTime=0;request='';combo=0;comboTime=0;fusion='';fusionTime=0; enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
+  function reset() { event='';eventTime=0;nextEvent=45;ascension=0;shattered=0;vfx.reset();clearEffects();energy=0;ultimate='';ultimateTime=0;request='';combo=0;comboTime=0;fusion='';fusionTime=0; enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
   function spawn() {
     const p=walker.feet, a=Math.random()*Math.PI*2, r=18+Math.random()*10;
     const type=wave%5===0 && pending===1?'titan':wave>1 && Math.random()<0.3?'runner':'walker';
@@ -75,7 +76,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   function area(p,r,damage,slow=0,push=0) {
     for(const e of enemies) {
       const d=distance(e,p); if(d>r || e.hp<=0) continue;
-      e.hp-=damage; e.slow=Math.max(e.slow,slow);
+      if(push>=3&&e.slow>0&&damage>=100){e.hp-=90;shattered++;} e.hp-=damage*(1+ascension*.15); e.slow=Math.max(e.slow,slow);
       if(push && d>0.01) {e.vx+=(e.x-p.x)/d*push*5; e.vz+=(e.z-p.z)/d*push*5; if(push>1){e.vy=Math.max(e.vy,push*2);e.airborne=true;} } if(damage>=20)e.stun=.35;
     }
   }
@@ -117,7 +118,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   }
   function update(dt,cast) {
     if(dt>0 && health>0) {
-      tickUltimate(dt);age+=dt;comboTime-=dt;if(comboTime<=0)combo=0;fusionTime=Math.max(0,fusionTime-dt);
+      tickUltimate(dt);age+=dt;ascension=kills>=500?3:kills>=200?2:kills>=75?1:0;eventTime=Math.max(0,eventTime-dt);if(eventTime===0&&age>=nextEvent){event=['BLOOD MOON','GRAVITY STORM','CURSED SURGE'][Math.floor(Math.random()*3)];eventTime=18;nextEvent=age+55;}if(eventTime>0&&event==='CURSED SURGE')energy=Math.min(100,energy+dt*6);comboTime-=dt;if(comboTime<=0)combo=0;fusionTime=Math.max(0,fusionTime-dt);
       if(!enemies.length && !pending) {delay-=dt;if(delay<=0){wave++;pending=Math.floor(Math.min(2000,50*Math.pow(1.65,wave-1)));delay=3;}}
       spawnDelay-=dt;
       if(pending && spawnDelay<=0 && enemies.length<limit){const batch=Math.min(8,pending,limit-enemies.length);for(let j=0;j<batch;j++){spawn();pending--;}spawnDelay=Math.max(.035,.12*Math.pow(.85,wave-1));}
@@ -127,6 +128,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       lastBlast=boom;
       for(const e of enemies){
         e.captured=false;
+        if(eventTime>0&&event==='GRAVITY STORM'&&Math.sin(age*2+e.phase)>.85){e.vy+=12*dt;e.airborne=true;}
         if(ultimate==='GRAVITY REVERSAL'&&ultimateTime>0&&distance(e,walker.feet)<35){e.captured=true;e.airborne=true;e.vy+=24*dt;e.vy=Math.min(e.vy,10);e.stun=.5;}
         const singular=hole.phase==='open'||hole.phase==='shut';
         const tornado=twister.phase==='live'||twister.phase==='slam';
@@ -163,7 +165,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
         const dx=p.x-e.x,dz=p.z-e.z,d=Math.hypot(dx,dz);
         e.yaw=Math.atan2(dx,dz);
         let vx=0,vz=0;
-        if(d>1.1*e.scale && e.stun<=0){const speed=e.speed*(e.slow>0?.3:1);vx=dx/d*speed;vz=dz/d*speed;}
+        if(d>1.1*e.scale && e.stun<=0){const speed=e.speed*(e.slow>0?.3:1)*(eventTime>0&&event==='BLOOD MOON'?1.35:1);vx=dx/d*speed;vz=dz/d*speed;}
         // Bounded local separation keeps the horde from occupying one point.
         for(let ix=-1;ix<=1;ix++)for(let iz=-1;iz<=1;iz++)for(const other of cells.get((Math.floor(e.x/cellSize)+ix)+','+(Math.floor(e.z/cellSize)+iz))||[]){if(other===e||other.hp<=0)continue;const sx=e.x-other.x,sz=e.z-other.z,sd=Math.hypot(sx,sz),gap=.65*(e.scale+other.scale);if(sd>0.001&&sd<gap){const force=(1-sd/gap)*2.8;vx+=sx/sd*force;vz+=sz/sd*force;}}
         const speed=Math.hypot(vx,vz),cap=e.speed*1.2;
@@ -179,7 +181,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){removeVisual(enemies[i]);enemies.splice(i,1);kills++;energy=Math.min(100,energy+4);combo++;comboTime=5;}
     }
     vfx.update(Math.max(0,dt));draw(health>0?dt:0);
-    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length)+'\nCOMBO × '+combo+'  '+(combo>=100?'SSS':combo>=50?'S':combo>=20?'A':'')+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+energy+'%  [Z] Meteor  [X] Gravity  [C] Chain'+(ultimateTime>0?'\n'+ultimate:''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
+    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length)+'\nCOMBO × '+combo+'  '+(combo>=100?'SSS':combo>=50?'S':combo>=20?'A':'')+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+energy+'%  [Z] Meteor  [X] Gravity  [C] Chain'+(ultimateTime>0?'\n'+ultimate:'')+'\nASCENSION '+['DORMANT','AWAKENING','OVERDRIVE','GOD ASCENSION'][ascension]+'  •  SHATTERS '+shattered+(eventTime>0?'\n'+event+'  '+Math.ceil(eventTime)+'s':''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
   }
   return {update,reset,fireHit,windHit,cutHit,dispose(){vfx.dispose();window.removeEventListener('keydown',key);clearEffects();ringGeo.dispose();meteorGeo.dispose();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
 }
