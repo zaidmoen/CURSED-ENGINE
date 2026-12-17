@@ -30,7 +30,7 @@ export const SPELLS = [
 ].filter((s) => s.key !== 'colossus' || COLOSSUS);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom, onSelect }) {
+export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom, onSelect, onFireHit, onWindHit }) {
   const U = air.uniforms, rnd = fx.rnd, cols = SPELLS.map((s) => new THREE.Color(s.colour));
   const dir = V(0, 0, -1), tip = V(0, 0, 0), tmp = V(0, 0, 0), flat = V(0, 0, 0);
   const bolts = [], gusts = [], flash = { x: 0, y: -999, z: 0, power: 0, r: 1, c: [1, 1, 1] }, shock = { x: 0, z: 0, r: 1, power: 0 };
@@ -61,6 +61,7 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
     for (let i = 0; i < 14; i++) fx.spawn({ kind: 1, x: tip.x, y: tip.y, z: tip.z, vx: dir.x * 6 + rnd(3), vy: dir.y * 6 + rnd(3), vz: dir.z * 6 + rnd(3), life: 0.3 + 0.3 * Math.random(), size: [0.03, 0.01], colour: [1, 0.6, 0.15], drag: 2 });
   }
   function burst(p, big) {
+    onFireHit?.(p, big);
     const onWater = world.ground(p.x, p.z) < world.water, r = 1.5 + 2.3 * big;
     heard?.('fireBurst', { p, big, water: onWater });
     for (let i = 0, n = 70 + 150 * big; i < n; i++) {
@@ -334,6 +335,7 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
         }
         fire.fan(g.x, g.z, g.dx, g.dz, g.wide);
         ruin?.push(g.x, g.z, g.dx, g.dz, g.wide, 20 * fade, dt);
+        onWindHit?.(g, dt);
         ruin?.gust(g.x, g.z, g.dx, g.dz, g.wide, (g.wide - 4.5) / 4.5);
         blowing = { g, fade };
         if (g.t >= g.life) gusts.splice(i, 1);
