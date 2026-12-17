@@ -305,7 +305,7 @@ function tick(dt) {
   if (cleave?.steer(inp.look.x, inp.look.y)) { inp.look.x = 0; inp.look.y = 0; inp.move.x = 0; inp.move.y = 0; inp.jump = inp.jumpHeld = false; inp.sprint = false; inp.dash = false; inp.spell = 0; }
   if (cutTip) cutTip.hidden = cleave?.phase !== 'aim';
   // (while the giant stands they stand where they are, and turn: he turns with them)
-  if (!graphics.reduced && !free && survival?.eclipse.locked) { inp.move.x=inp.move.y=0; inp.look.x=inp.look.y=0; inp.jump=inp.jumpHeld=false; inp.sprint=inp.dash=false; }
+  if (!graphics.reduced && !free && survival?.cinematic.locked) { inp.move.x=inp.move.y=0; inp.look.x=inp.look.y=0; inp.jump=inp.jumpHeld=false; inp.sprint=inp.dash=false; }
   if (giant?.locked) { inp.move.x = 0; inp.move.y = 0; inp.jump = inp.jumpHeld = false; inp.sprint = false; inp.dash = false; inp.spell = 0; }
   // (the Cleave's stopped and slowed time is his as well: he walks, jumps and falls as slowly as the world goes, and
   // only his look is his own. Otherwise he ran about at full speed among things hanging in the air.)
@@ -335,7 +335,7 @@ function tick(dt) {
   // (the giant: the eye is taken back and up behind him, so that he, they and what he strikes are all in it)
   const wide = !graphics.reduced && !free && giant ? giant.view.k : 0;
   if (wide > 0) { camera.updateMatrixWorld(true); wideQ.setFromRotationMatrix(wideM.lookAt(giant.view.eye, giant.view.target, camera.up)); camera.position.lerp(giant.view.eye, wide); camera.quaternion.slerp(wideQ, wide); }
-  const eclipseWide = !graphics.reduced && !free && wide<.03 ? (survival?.eclipse.frame(camera) ?? 0) : 0;
+  const ultimateWide = !graphics.reduced && !free && wide<.03 ? (survival?.cinematic.frame(camera) ?? 0) : 0;
   // (and shakes the eye)
   const strength = blast.shake + hole.shake + twister.shake * 0.5 +
     (duel?.shake ?? 0) + (cleave?.shake ?? 0) * 0.8 + (giant?.shake ?? 0) * 0.6;
@@ -350,8 +350,8 @@ function tick(dt) {
     camera.rotateY(Math.sin(shaking * 53 + 2) * Math.sin(shaking * 29) * 0.022 * amount + impactDirection.x * directional);
     camera.rotateZ(Math.sin(shaking * 47 + 4) * 0.012 * amount);
   }
-  if(graphics.shake && survival?.eclipse.active){
-    const s=survival.eclipse.shake*graphics.shake;
+  if(graphics.shake && survival?.cinematic.active){
+    const s=survival.cinematic.shake*graphics.shake;
     camera.rotateX(Math.sin(air.uniforms.uNow.value*47)*s*.12);
     camera.rotateZ(Math.sin(air.uniforms.uNow.value*31)*s*.065);
   }
@@ -365,7 +365,7 @@ function tick(dt) {
   world.update(dt, walker.feet, camera, walker.speed);
   staff?.update(dt, walker, camera, world.sunAt?.(camera.position) ?? 1);
   if (me && !duel) {
-    me.body.visible = third || wide > 0.03 || eclipseWide > .03;
+    me.body.visible = third || wide > 0.03 || ultimateWide > .03;
     if (me.body.visible) {
       // (a spell that is poured is neither gathered nor thrown: his arms are not raised for it)
       const pours = Boolean(SPELLS[spells?.selected ?? 0]?.pour);
@@ -382,14 +382,14 @@ function tick(dt) {
   if (spells) spells.update(dt * pace, dt); else { blast.update(dt * pace, dt, camera.position); hole.update(dt * pace, dt, camera.position); twister.update(dt * pace, dt, camera.position); }
   if (begun && !deaf) survival?.update(back > 0 ? 0 : dt * pace, spells?.cast);
   // After spells have assigned their four lamps, add the eclipse to the weakest slot.
-  survival?.eclipse.orient(camera);
-  for(const stage of survival?.eclipse.drainCues()??[])sound?.cue('eclipse',{stage});
-  const eclipseLamp=survival?.eclipse.lamp;
-  if(eclipseLamp?.power>0){
+  survival?.cinematic.orient(camera);
+  for(const stage of survival?.cinematic.drainCues()??[])sound?.cue('eclipse',{stage});
+  const ultimateLamp=survival?.cinematic.lamp;
+  if(ultimateLamp?.power>0){
     const U=air.uniforms, colors=U.uLampCol.value;
     let slot=0;for(let i=1;i<colors.length;i++)if(colors[i].lengthSq()<colors[slot].lengthSq())slot=i;
-    U.uLamp.value[slot].set(eclipseLamp.x,eclipseLamp.y,eclipseLamp.z,eclipseLamp.r);
-    colors[slot].set(...eclipseLamp.c).multiplyScalar(eclipseLamp.power);
+    U.uLamp.value[slot].set(ultimateLamp.x,ultimateLamp.y,ultimateLamp.z,ultimateLamp.r);
+    colors[slot].set(...ultimateLamp.c).multiplyScalar(ultimateLamp.power);
     U.uLampOn.value=1;
   }
   fire.step(dt * pace, camera.position);
@@ -408,9 +408,9 @@ function tick(dt) {
   if (time.dark > Math.max(twister.dark, hole.dark, blast.dark)) { post.doom = time.dark; const c = time.tint; post.doomTint(c[0], c[1], c[2], c[3]); }
   else if (twister.dark > hole.dark && twister.dark > blast.dark) { post.doom = twister.dark; post.doomTint(0.2 + 0.3 * twister.fire, 0.25 - 0.08 * twister.fire, 0.34 - 0.24 * twister.fire, 0.3); }
   else if (hole.dark > blast.dark) { post.doom = hole.dark; const g = hole.gone; post.doomTint(0.07 * (1 - g), 0.035 * (1 - g), 0.3 * (1 - 0.9 * g), 0.22 * (1 - g)); } else { post.doom = blast.dark; post.doomTint(0.5, 0.06, 0.05); }
-  const eclipse = survival?.eclipse;
+  const eclipse = survival?.cinematic;
   if (eclipse && eclipse.dark > Math.max(time.dark,twister.dark,hole.dark,blast.dark)) {
-    post.doomWarm=0; post.doom=eclipse.dark; post.doomTint(.11,.035,.24,.50);
+    post.doomWarm=0; post.doom=eclipse.dark; if(survival?.prism.active)post.doomTint(.025,.14,.24,.56);else post.doomTint(.11,.035,.24,.50);
   }
   post.ink = blast.ink !== 0 ? blast.ink : time.ink; post.wave = time.wave; post.rewind = time.streak; post.white = Math.max(blast.white, hole.white, twister.white, time.white, duel?.white ?? 0, eclipse?.white ?? 0); post.blaze = blast.blaze * (1 - 0.88 * time.on);
   if (time.shockP > 0) post.shock(camera, time.centre, time.shockR, time.shockP);
@@ -420,7 +420,7 @@ function tick(dt) {
   if (cleave) post.cleave(cleave.post);
   // (in stopped time the eye has all the time it wants to get used to a glare: the blaze over the whole view and the closing of the eye for fire ease off)
   post.heat = Math.min(1, fire.glare * 0.85 + (spells?.glare ?? 0) * 0.6) * (1 - 0.6 * time.on);
-  post.render(scene, camera, free || (third && me) || wide > 0.03 || eclipseWide > .03 ? null : staff, SUN, air.uniforms.uNow.value);
+  post.render(scene, camera, free || (third && me) || wide > 0.03 || ultimateWide > .03 ? null : staff, SUN, air.uniforms.uNow.value);
 }
 
 // (the measuring tools were written for a figure seen from behind: these are the same handles on one seen from within)
