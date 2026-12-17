@@ -82,10 +82,15 @@ export function createCleave({ air, world, ruin, fx, scene, camera, heard }) {
         float light = max(heart, glow * 0.62), shade = (1.0 - smoothstep(0.5, 1.0, aa)) * 0.6;
         // (let go: a charge runs the length of it. Where it has passed the seam is drawn thin and white hot; at its head it swells.)
         if (uSurge >= 0.0) {
-          float behind = step(u, uSurge), head = exp(-pow((u - uSurge) / 0.06, 2.0));
+          float behind = step(u, uSurge), head = exp(-pow(abs(u - uSurge) / 0.06, 2.0));
           float wire = 1.0 - smoothstep(0.07, 0.13, aa);
           light = mix(light, max(wire, glow * 0.3), behind);
           col = mix(col, vec3(1.0, 0.98, 0.92) * 3.2, behind * wire);
+          // A pair of wakes peels away from the travelling front.
+          float lag = max(0.0, uSurge - u);
+          float wake = behind * exp(-lag * 6.0 - 48.0 * abs(aa - 0.11 - 0.85 * lag));
+          col += mix(vec3(0.22, 1.4, 2.8), vec3(2.9, 0.6, 0.14), step(0.0, vUv.y)) * wake;
+          light = max(light, wake);
           float lobe = head * exp(-aa * aa * 1.6);
           col += vec3(1.0, 0.92, 0.7) * 3.0 * lobe; light = max(light, lobe);
         }

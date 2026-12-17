@@ -10,6 +10,7 @@
 // flattens and rolls under at its rim, on a stem, and cools to a crust with fire in its cracks, and at last to
 // smoke. A ring goes out from it along the ground that lays the grass flat, strips the trees and throws down what
 // is built; the ground under it is burnt bare and its edge is left alight.
+import { createCorona } from './corona.js';
 import * as THREE from 'three';
 import { AIR } from './air.js';
 import { createBeam } from './beam.js';
@@ -134,6 +135,8 @@ export function createBlast({ air, world, fx, fire, ruin, scene }) {
             c = mix(c, vec3(1.6, 0.22, 0.03), smoothstep(0.25, 0.29, temp));
             c = mix(c, vec3(2.2, 1.0, 0.12), smoothstep(0.45, 0.5, temp));
             c = mix(c, vec3(3.4, 2.8, 1.5), smoothstep(0.7, 0.76, temp));
+            float plasma = exp(-32.0 * abs(n2 + 0.22 * n1 - 0.59));
+            c += vec3(1.65, 0.44, 0.045) * plasma * hot * calm;
             float a = smoothstep(0.0, 0.1, dd) * min(1.0, dt / (0.2 * R));
             col += (1.0 - A) * a * c; A += (1.0 - A) * a;
             if (A > 0.985) break;
@@ -148,6 +151,7 @@ export function createBlast({ air, world, fx, fire, ruin, scene }) {
   // (its body, seen from any distance and from inside it: billows.js. The glow above is the light within them.)
   const billows = createBillows(air, scene);
 
+  const corona = createCorona(scene, air);
   const C = new THREE.Vector3(), top = new THREE.Vector3(), at = new THREE.Vector3();
   const pending = [], light = { x: 0, y: -999, z: 0, r: 1, c: [1, 1, 1], power: 0 };
   let phase = 'idle', charge = 0, since = 0, real = 0, age = 0, dark = 0, white = 0, ink = 0, shake = 0, pace = 1, shockR = 0, shockP = 0, warm = 0, blaze = 0;
@@ -192,6 +196,7 @@ export function createBlast({ air, world, fx, fire, ruin, scene }) {
   const api = {
     /** How long it is gathered for (s). */
     windup: WINDUP,
+    dispose() { corona.dispose(); },
     get charge() { return phase === 'gather' || phase === 'fade' ? charge : 0; },
     /** Which part of it this is: idle, gather, fade (let go too soon), fall, boom. */
     get phase() { return phase; },
@@ -231,10 +236,12 @@ export function createBlast({ air, world, fx, fire, ruin, scene }) {
     recall(o) {
       ({ phase, charge, since, real, age, dark, white, ink, shake, pace, shockR, shockP, blaze } = o);
       C.set(o.cx, o.cy, o.cz);
+      corona.hide();
       if (phase !== 'boom') { ball.visible = false; billows.hide(); }
       if (phase === 'idle') { U.uShock.value.w = 0; U.uPush.value[2].w = 0; light.power = 0; discs.forEach((m) => (m.visible = false)); wall.visible = false; }
     },
     update(dt, realDt, eye) {
+      corona.hide();
       pace = 1; ink = 0; shake = 0; light.power = 0; blaze = 0;
       const far = Math.max(0, 1 - Math.hypot(C.x - eye.x, C.z - eye.z) / 110), now = U.uNow.value;
       top.copy(C).setY(C.y + TOP + 4);
@@ -287,17 +294,19 @@ export function createBlast({ air, world, fx, fire, ruin, scene }) {
         if (!falling) {
           fx.spawn({ kind: 6, x: top.x, y: top.y, z: top.z, life: 0.07, size: [1 + 4 * charge, 1 + 4 * charge], colour: [1, 0.45, 0.1], alpha: 0.5 * charge });
           fx.spawn({ kind: 6, x: top.x, y: top.y, z: top.z, life: 0.07, size: [0.4 + 1.2 * charge, 0.4 + 1.2 * charge], colour: [1, 0.95, 0.8], alpha: charge });
+          corona.show(top, charge, 0);
           pillar.set(top, C, 0, 0.05, 0.1, [1, 0.3, 0.05], [1, 0.8, 0.5], 0.6 * charge * charge);
         } else {
           const k = Math.min(1, since / FALL);
           at.copy(top).lerp(C, k);
+          corona.show(at, 1, k);
           pillar.set(top, at, 0, 0.5, 0.25, [3, 2.4, 1.6], [3, 3, 2.6], 3);
           fx.spawn({ kind: 6, x: at.x, y: at.y, z: at.z, life: 0.06, size: [5, 5], colour: [1, 0.95, 0.8], alpha: 1 });
         }
         U.uPush.value[2].set(C.x, C.z, 20, -0.85 * charge);
         want = falling ? 1 : charge * 0.9;
         shake = 0.1 * charge * charge * far;
-        Object.assign(light, { x: top.x, y: top.y - 8, z: top.z, r: 45, c: [2.4, 0.7, 0.18], power: 0.55 * charge });
+        Object.assign(light, { x: top.x, y: top.y - 8, z: top.z, r: 45, c: [2.4, 0.7, 0.18], power: 0.55 * charge + 0.48 * charge * charge });
         if (falling && since >= FALL) impact();
       } else if (phase === 'boom') {
         age += dt; real += realDt;

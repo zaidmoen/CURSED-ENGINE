@@ -148,13 +148,6 @@ const post = createPage(renderer, graphics);
 // magic: what is seen of it in the air, the fire that spreads by itself, and the spells
 const fx = createFx(air);
 scene.add(fx.group);
-addEventListener('pagehide', event => {
-  if (event.persisted) return;
-  renderer.setAnimationLoop(null);
-  graphics.dispose();
-  post.dispose();
-  fx.dispose();
-});
 // things to break: what is built in the meadow, standing on Patch's destruction physics. Where there is no WebGPU, none.
 // (They are raised before the fire is made: nothing grows through their paving, so nothing burns there.)
 say('Raising the walls');
@@ -173,6 +166,14 @@ scene.add(beam.mesh);
 // (the ground is dug where there are no duels: in one, both would have to see the same holes)
 world.digs = !duelling && !q.has('nodig');
 const blast = createBlast({ air, world, fx, fire, ruin, scene });
+addEventListener('pagehide', event => {
+  if (event.persisted) return;
+  renderer.setAnimationLoop(null);
+  graphics.dispose();
+  post.dispose();
+  fx.dispose();
+  blast.dispose();
+});
 const hole = createHole({ air, world, fx, fire, ruin, scene });
 const twister = createTwister({ air, world, fx, fire, ruin, scene });
 const time = createTime({ air, world, fx, fire, ruin, blast, hole, twister, scene });

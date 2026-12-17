@@ -119,6 +119,8 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
         ` + SIGIL + /* glsl */ `
         void main() {
           float r = length(vC), I = sigil(vC, uSides, uNow * 1.4, 1.0, length(fwidth(vC)));
+          float spokes = pow(0.5 + 0.5 * cos(atan(vC.y,vC.x) * uSides * 2.0 - uNow * 2.0), 8.0);
+          I += spokes * exp(-18.0 * abs(r - 0.81)) * 0.9;
           I += 0.3 * exp(-(r - 0.92) * (r - 0.92) * 60.0) + 0.1 * (1.0 - r);
           gl_FragColor = vec4(uGlow * min(I, 1.7) * uPower * step(r, 1.0), 1.0);
         }`,
@@ -141,6 +143,7 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
           float up = vAt.y, round = vAt.x * 6.2832;
           float flame = 0.7 + 0.3 * sin(round * 31.0 + uNow * 5.0 + sin(round * 7.0 - uNow * 2.0) * 2.0);
           float I = exp(-up * 3.4) * flame * (1.0 - up) + 1.6 * exp(-up * 40.0);
+          I += pow(flame, 7.0) * exp(-16.0 * abs(up - fract(uNow * 1.5))) * (1.0 - up);
           gl_FragColor = vec4(uGlow * I * uPower, 1.0);
         }`,
     }));

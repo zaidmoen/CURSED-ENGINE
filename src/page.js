@@ -68,6 +68,8 @@ export function createPage(renderer, graphics) {
         if (hworld > 0.5 && hl > uHoleB.x) {
           float fall = 1.0 - smoothstep(uHole.z * 1.5, uHole.z * 6.0, hl);
           float hz = uHoleC.x * uHoleC.y / (uHoleC.y - hdep * (uHoleC.y - uHoleC.x)), hw = smoothstep(uHoleC.w - 2.4 * uHoleC.z, uHoleC.w + 0.3 * uHoleC.z, hz);
+          float drag = 0.12 * fall * hw * uHole.w * exp(-hl / max(uHole.z, 0.0001));
+          hd = mat2(cos(drag), sin(drag), -sin(drag), cos(drag)) * hd;
           at = clamp(uHole.xy + hd * (1.0 - (uHole.z * uHole.z) / (hl * hl) * fall * uHole.w * hw) / asp0, vec2(0.001), vec2(0.999));
         }
         // The Cleave's line on the screen: how far from it this is (in heights of the view), and how far along it
@@ -218,6 +220,10 @@ export function createPage(renderer, graphics) {
         }
         // (and all that is seen is drawn out toward it)
         if (uHoleB.z > 0.0 && hworld > 0.5) { vec2 to = (uHole.xy - at) * uHoleB.z; vec3 acc = c; float got = 1.0, hj = hash(gl_FragCoord.xy + 3.0); for (int i = 0; i < 10; i++) { vec2 q = at + to * (float(i) + hj) * 0.1; float back = step(0.011, textureLod(tDepth, q, 0.0).r); acc += textureLod(tDrawn, q, 0.0).rgb * back; got += back; } c = acc / got; }
+        if (bend > 0.01) {
+          float crest = smoothstep(0.3, 1.0, bend);
+          c += mix(vec3(0.81,0.27,0.065), vec3(0.32,0.22,0.94), uHole.w) * crest * 0.42;
+        }
         if (bend > 0.01) c.r = textureLod(tDrawn, at - (sd / max(sl, 1e-4)) / asp0 * bend * 0.012, 0.0).r;
         // --- shafts of sun ---
         if (uSunUv.z > 0.0) {

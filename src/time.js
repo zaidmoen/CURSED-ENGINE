@@ -232,6 +232,11 @@ export function createTime({ air, world, fx, fire, ruin, blast, hole, twister, s
           // wound back: rings of light run in from the rim
           float rip = fract(uRipple), ring2 = fract(uRipple + 0.5);
           I += uGold * (0.55 * sgLine(abs(r0 - (1.0 - rip)), 0.006, px) * (1.0 - rip) + 0.55 * sgLine(abs(r0 - (1.0 - ring2)), 0.006, px) * (1.0 - ring2));
+          // Rewind leaves progressively fainter impressions behind the minute hand.
+          for (int i = 1; i <= 3; i++) {
+            float lag = float(i) * 0.095;
+            I += uGold * (0.45 - lag) * hand(vC, uHands + lag, 0.6, 0.007, px) * uWritten;
+          }
           vec3 gold = mix(vec3(1.0, 0.75, 0.34), vec3(1.0, 0.66, 0.22), uGold) * 1.25;
           vec3 col = gold * min(I, 1.3) + vec3(1.0, 0.95, 0.85) * max(I - 0.85, 0.0) * 0.5;
           // its dusk: deepest about its middle, gone at its rim

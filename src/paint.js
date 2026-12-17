@@ -158,6 +158,7 @@ export function createPaint(air) {
   if (sRock > 0.5) sC = sAlb * (uSunCol * sL + mix(uSkyCol, vec3(dot(uSkyCol, vec3(0.3333))), 0.6) * (0.7 + 0.5 * (sN.y * 0.5 + 0.5)) + vec3(0.07, 0.09, 0.03) * (1.0 - sN.y) * 0.8);
   ${moved ? `// (raised stone, on its side away from the sun: lit a little more by the sky, that it is not a dull thing from there)
   sC += sAlb * vec3(0.11, 0.13, 0.2) * (1.0 - sL);` : ''}
+  sC += sunGlint(vWorld, sN, 0.61, outgoingLight.g) * sRock;
   sC += sAlb * lamps(vWorld) * (0.4 + 0.6 * max(dot(sN, normalize(uLamp[0].xyz - vWorld)), 0.0)) + vec3(1.6, 0.4, 0.05) * vTree.b * smoothstep(0.55, 0.8, aNoise3(vWorld * 5.0 + uNow * 0.6)) * (1.0 - sRock);
   gl_FragColor = vec4(air(sC, vWorld), 1.0);`,
   });

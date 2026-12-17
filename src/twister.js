@@ -152,6 +152,8 @@ export function createTwister({ air, world, fx, fire, ruin, scene }) {
         c *= uSunCol * 0.6 + uSkyCol * 0.6;
         c += vec3(1.9, 0.6, 0.1) * uFire * (1.0 - smoothstep(0.0, 0.55, r)) * (0.3 + 0.7 * n);
         c += vec3(0.9, 1.0, 1.7) * uFlash * smoothstep(0.4, 0.8, n) * (1.0 - r) * 1.6;
+        float spiral = pow(0.5 + 0.5 * sin(5.0 * a + n * 8.0 - uNow * 1.3), 12.0);
+        c += vec3(0.14, 0.57, 0.76) * spiral * (0.42 + uFlash) * (1.0 - r);
         float alpha = cover * (1.0 - smoothstep(0.85, 1.0, r)) * uOn;
         if (alpha < 0.01) discard;
         gl_FragColor = vec4(air(c, vW), alpha);

@@ -78,6 +78,7 @@ export function createGiant({ air, world, scene, fx, ruin, wizards, heard }) {
         float lead = pow(max(vUv.x, 0.0), 2.6), out_ = smoothstep(0.05, 1.0, vUv.y);
         float streak = 0.5 + 0.5 * smoothstep(0.3, 0.7, aNoise(vec2(vUv.y * 30.0, vUv.x * 1.2 + uNow * 0.4)));
         vec3 c = mix(vec3(1.0, 0.58, 0.14), vec3(1.0, 0.93, 0.7) * 1.6, lead * lead);
+        c += vec3(2.8,1.35,0.24) * lead * exp(-38.0 * abs(vUv.y - 0.72 - 0.08 * streak));
         gl_FragColor = vec4(c, clamp(lead * out_ * streak * (1.0 - smoothstep(0.93, 1.0, vUv.y)) * 0.8 * uPower, 0.0, 1.0));
       }`,
   }));

@@ -71,7 +71,9 @@ export function createStrokes(scene, ground = null) {
       varying float vAcross; varying vec4 vCol;
       void main() {
         float v = vAcross * vAcross, core = exp(-v * 70.0), halo = exp(-v * 5.0) * (1.0 - v) * (1.0 - v);
-        gl_FragColor = vec4((vec3(1.0) * core * 3.4 + vCol.rgb * (core * 1.6 + halo * 0.85)) * vCol.a, 1.0);
+        float split = exp(-90.0 * abs(abs(vAcross) - 0.34));
+        vec3 edgeTint = mix(vec3(0.22,0.89,1.0), vec3(1.0,0.38,0.09), step(0.0, vAcross));
+        gl_FragColor = vec4((edgeTint * split * 0.72 + vec3(1.0) * core * 3.4 + vCol.rgb * (core * 1.6 + halo * 0.85)) * vCol.a, 1.0);
       }`,
   }));
   mesh.frustumCulled = false; mesh.renderOrder = 10; mesh.visible = false;

@@ -37,6 +37,16 @@ export function createBeam(air) {
         float s1 = aNoise(vec2(u * 3.2 + wind, v * 0.6 - uNow * 8.0)), s2 = aNoise(vec2(u * 7.5 - wind, v * 1.5 - uNow * 13.0));
         float core = pow(max(1.0 - u * u, 0.0), 1.5);
         float body = core * (0.22 + 1.2 * s1 * s1 + 0.6 * s2 * s2 * core);
+        float travel = v * 2.7 - uNow * 7.0;
+        if (uCol.g > uCol.b && uCol.g > uCol.r) {
+          // Growth: intertwined vines with travelling gold nodes.
+          float vine = abs(abs(u) - abs(0.54 * sin(travel * 0.53)));
+          body += exp(-vine * 26.0) * (0.54 + 1.25 * pow(0.5 + 0.5 * cos(travel), 6.0));
+        } else if (uCol.b > 0.9 && uCol.g > 0.35) {
+          // Frost: angular ice facets travelling down the stream.
+          float facets = abs(fract(travel * 0.43 + abs(u) * 1.8) - 0.5);
+          body += exp(-facets * 30.0) * core * 1.7;
+        }
         float ends = smoothstep(0.0, 0.04, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));
         gl_FragColor = vec4(mix(uCol, uCol2, smoothstep(0.3, 0.75, s1)) * body * ends * uPower, 0.0);
       }`,

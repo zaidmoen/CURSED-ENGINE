@@ -47,6 +47,7 @@ const LIGHT = AIR + FIRE + /* glsl */ `
       float d = 1.0 - length(vC * vec2(1.0 + 0.6 * max(vC.y, 0.0), 1.0)) - (n - 0.3) * (0.55 + 0.8 * life) - life * 0.5;
       a = smoothstep(0.0, 0.1, d) * smoothstep(0.0, 0.08, life) * vCol.a;
       col = fireCol(clamp(d * 1.1 * (1.0 - 0.5 * life), 0.0, 1.0)) * vCol.rgb;
+      col += vec3(2.1, 0.65, 0.08) * exp(-35.0 * abs(d - 0.18)) * (1.0 - life);
     } else if (kind < 1.5) {
       a = pow(max(1.0 - r, 0.0), 2.0) * (1.0 - life * life) * vCol.a; col = vCol.rgb * 3.5;
     } else if (kind < 3.5) {
@@ -60,7 +61,9 @@ const LIGHT = AIR + FIRE + /* glsl */ `
     } else {
       // a line of moving air: it wavers as it goes, and is thin at both ends
       float mid = 0.62 * sin(vC.y * 2.6 + seed * 40.0 + life * 5.0) * (1.0 - vC.y * vC.y);
-      a = (1.0 - smoothstep(0.05, 0.2, abs(vC.x - mid))) * pow(max(1.0 - abs(vC.y), 0.0), 1.5) * sin(3.1416 * clamp(life, 0.0, 1.0)) * vCol.a; col = vCol.rgb * 2.0;
+      float wake = mid * 0.55 + 0.26 * sin(vC.y * 5.0 + life * 7.0 + seed * 10.0);
+      float line = exp(-12.0 * abs(vC.x - mid)) + 0.45 * exp(-19.0 * abs(vC.x - wake));
+      a = line * pow(max(1.0 - abs(vC.y), 0.0), 1.5) * sin(3.1416 * clamp(life, 0.0, 1.0)) * vCol.a; col = vCol.rgb * 2.0;
     }
     // (a flame is partly a thing in front of what is behind it, or against a bright sky it would have no colour)
     gl_FragColor = vec4(col * a, kind < 0.5 ? min(a * 0.75, 1.0) : 0.0);

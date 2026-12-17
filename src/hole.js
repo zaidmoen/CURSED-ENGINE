@@ -46,6 +46,11 @@ export function createHole({ air, world, fx, fire, ruin, scene }) {
         c = mix(c, vec3(4.4, 4.0, 3.4), smoothstep(0.62, 0.72, t));
         float alpha = smoothstep(0.1, 0.17, t) * smoothstep(0.0, 0.04, u) * uOn;
         if (alpha < 0.03) discard;
+        float shear = 6.0 * a + r * 14.0 + 4.0 * n;
+        float lanes = pow(0.5 + 0.5 * cos(shear), 9.0);
+        float debris = smoothstep(0.71, 0.84, aNoise(ring * 36.0));
+        vec3 doppler = mix(vec3(1.9,0.33,0.08), vec3(0.53,1.2,2.7), smoothstep(0.7,1.3,toward));
+        c += doppler * (lanes * 0.72 + debris * 1.6) * (1.0 - u);
         gl_FragColor = vec4(c, alpha);
       }`,
   }));
