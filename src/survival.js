@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCoffin } from './coffin.js';
 import { createCursedVFX } from './cursed-vfx.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
@@ -6,6 +7,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 // Optional survival prototype. All geometry is original and procedural.
 export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   const enemies = [], limit = 500;
+  const coffin=createCoffin(scene,world);
   const vfx=createCursedVFX(scene,(x,z)=>world.ground(x,z));
   const rigs = [], loader = new GLTFLoader();
   let disposed = false;
@@ -37,7 +39,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   function visualMesh(geo,color,opacity=1){return new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending}));}
   function bolt(a,b){if(effects.length>=100)return;const points=[];const start=new THREE.Vector3(a.x,a.y+1,a.z),end=new THREE.Vector3(b.x,b.y+1,b.z);for(let i=0;i<=12;i++){const t=i/12,p=start.clone().lerp(end,t),j=Math.sin(Math.PI*t);p.x+=(Math.random()-.5)*1.5*j;p.y+=(Math.random()-.5)*2*j;p.z+=(Math.random()-.5)*1.5*j;points.push(p);}const m=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color:0xb9e5ff,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false}));scene.add(m);effects.push({m,life:.28,max:.28,bolt:true});}
   let energy=0, ultimate='', ultimateTime=0, request='', meteorClock=0;
-  function key(e){if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName||''))return;const k=e.code;if(['KeyZ','KeyX','KeyC'].includes(k)){request=k;e.preventDefault();}}
+  function key(e){if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName||''))return;const k=e.code;if(['KeyZ','KeyX','KeyC','KeyV'].includes(k)){request=k;e.preventDefault();}}
   window.addEventListener('keydown',key);
   function effect(p,r,color,life=.7){
     if(effects.length>=48)return;
@@ -46,6 +48,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   }
   function clearEffects(){for(const e of effects){e.m.removeFromParent();if(e.bolt)e.m.geometry.dispose();e.m.material.dispose();}effects.length=0;for(const m of meteors){m.mesh.removeFromParent();m.mesh.material.dispose();}meteors.length=0;}
   function tickUltimate(dt){
+    if(request==='KeyV'){if(energy>=100&&ultimateTime<=0&&!coffin.active&&coffin.begin(walker.feet,enemies)){energy=0;ultimate='BLACK COFFIN';ultimateTime=5.7;}request='';}
     if(request&&energy>=100&&ultimateTime<=0){
       energy=0;ultimate=request==='KeyZ'?'METEOR JUDGMENT':request==='KeyX'?'GRAVITY REVERSAL':'CHAIN JUDGMENT';ultimateTime=ultimate==='GRAVITY REVERSAL'?4:ultimate==='METEOR JUDGMENT'?5:1.5;meteorClock=0;
       const p=walker.feet;
@@ -66,7 +69,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   let combo=0, comboTime=0, fusion='', fusionTime=0;
   let wave=0, health=100, kills=0, pending=0, delay=2, spawnDelay=0, age=0, lastBlast=false;
   const distance = (e,p) => Math.hypot(e.x-p.x,e.z-p.z);
-  function reset() { event='';eventTime=0;nextEvent=45;ascension=0;shattered=0;vfx.reset();clearEffects();energy=0;ultimate='';ultimateTime=0;request='';combo=0;comboTime=0;fusion='';fusionTime=0; enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
+  function reset() { coffin.reset();event='';eventTime=0;nextEvent=45;ascension=0;shattered=0;vfx.reset();clearEffects();energy=0;ultimate='';ultimateTime=0;request='';combo=0;comboTime=0;fusion='';fusionTime=0; enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
   function spawn() {
     const p=walker.feet, a=Math.random()*Math.PI*2, r=18+Math.random()*10;
     const type=wave%5===0 && pending===1?'titan':wave>1 && Math.random()<0.3?'runner':'walker';
@@ -118,7 +121,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   }
   function update(dt,cast) {
     if(dt>0 && health>0) {
-      tickUltimate(dt);age+=dt;ascension=kills>=500?3:kills>=200?2:kills>=75?1:0;eventTime=Math.max(0,eventTime-dt);if(eventTime===0&&age>=nextEvent){event=['BLOOD MOON','GRAVITY STORM','CURSED SURGE'][Math.floor(Math.random()*3)];eventTime=18;nextEvent=age+55;}if(eventTime>0&&event==='CURSED SURGE')energy=Math.min(100,energy+dt*6);comboTime-=dt;if(comboTime<=0)combo=0;fusionTime=Math.max(0,fusionTime-dt);
+      tickUltimate(dt);coffin.update(dt);age+=dt;ascension=kills>=500?3:kills>=200?2:kills>=75?1:0;eventTime=Math.max(0,eventTime-dt);if(eventTime===0&&age>=nextEvent){event=['BLOOD MOON','GRAVITY STORM','CURSED SURGE'][Math.floor(Math.random()*3)];eventTime=18;nextEvent=age+55;}if(eventTime>0&&event==='CURSED SURGE')energy=Math.min(100,energy+dt*6);comboTime-=dt;if(comboTime<=0)combo=0;fusionTime=Math.max(0,fusionTime-dt);
       if(!enemies.length && !pending) {delay-=dt;if(delay<=0){wave++;pending=Math.floor(Math.min(2000,50*Math.pow(1.65,wave-1)));delay=3;}}
       spawnDelay-=dt;
       if(pending && spawnDelay<=0 && enemies.length<limit){const batch=Math.min(8,pending,limit-enemies.length);for(let j=0;j<batch;j++){spawn();pending--;}spawnDelay=Math.max(.035,.12*Math.pow(.85,wave-1));}
@@ -128,6 +131,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       lastBlast=boom;
       for(const e of enemies){
         e.captured=false;
+        if(coffin.holds(e))continue;
         if(eventTime>0&&event==='GRAVITY STORM'&&Math.sin(age*2+e.phase)>.85){e.vy+=12*dt;e.airborne=true;}
         if(ultimate==='GRAVITY REVERSAL'&&ultimateTime>0&&distance(e,walker.feet)<35){e.captured=true;e.airborne=true;e.vy+=24*dt;e.vy=Math.min(e.vy,10);e.stun=.5;}
         const singular=hole.phase==='open'||hole.phase==='shut';
@@ -152,6 +156,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       const nearest=enemies.filter(e=>e.hp>0).sort((a,b)=>distance(a,p)-distance(b,p)).slice(0,40);const near=new Set(nearest);for(const e of enemies)e.near=near.has(e);
       for(const e of enemies) {
         if(e.hp<=0) continue;
+        if(coffin.holds(e)){e.vx=e.vy=e.vz=0;e.airborne=false;e.moving=0;e.stun=.3;continue;}
         e.stun=Math.max(0,e.stun-dt);
         if(e.airborne||e.captured||Math.hypot(e.vx,e.vz)>.25){
           const drag=Math.exp(-dt*(e.captured?1.7:3));e.vx*=drag;e.vz*=drag;
@@ -181,7 +186,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){removeVisual(enemies[i]);enemies.splice(i,1);kills++;energy=Math.min(100,energy+4);combo++;comboTime=5;}
     }
     vfx.update(Math.max(0,dt));draw(health>0?dt:0);
-    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length)+'\nCOMBO × '+combo+'  '+(combo>=100?'SSS':combo>=50?'S':combo>=20?'A':'')+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+energy+'%  [Z] Meteor  [X] Gravity  [C] Chain'+(ultimateTime>0?'\n'+ultimate:'')+'\nASCENSION '+['DORMANT','AWAKENING','OVERDRIVE','GOD ASCENSION'][ascension]+'  •  SHATTERS '+shattered+(eventTime>0?'\n'+event+'  '+Math.ceil(eventTime)+'s':''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
+    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length)+'\nCOMBO × '+combo+'  '+(combo>=100?'SSS':combo>=50?'S':combo>=20?'A':'')+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+energy+'%  [Z] Meteor  [X] Gravity  [C] Chain  [V] Coffin'+(coffin.active?'\nCOFFIN '+coffin.strikes+'/'+coffin.count:'')+(ultimateTime>0?'\n'+ultimate:'')+'\nASCENSION '+['DORMANT','AWAKENING','OVERDRIVE','GOD ASCENSION'][ascension]+'  •  SHATTERS '+shattered+(eventTime>0?'\n'+event+'  '+Math.ceil(eventTime)+'s':''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
   }
-  return {update,reset,fireHit,windHit,cutHit,dispose(){vfx.dispose();window.removeEventListener('keydown',key);clearEffects();ringGeo.dispose();meteorGeo.dispose();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
+  return {update,reset,fireHit,windHit,cutHit,dispose(){coffin.dispose();vfx.dispose();window.removeEventListener('keydown',key);clearEffects();ringGeo.dispose();meteorGeo.dispose();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
 }
