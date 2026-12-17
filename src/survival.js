@@ -1,8 +1,26 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
 // Optional survival prototype. All geometry is original and procedural.
 export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   const enemies = [], limit = 50;
+  const rigs = [], loader = new GLTFLoader();
+  let disposed = false;
+  for (const name of ['Zombie_Basic','Zombie_Chubby']) loader.load(import.meta.env.BASE_URL+'zombies/'+name+'.gltf', gltf => { if (!disposed) rigs.push(gltf); }, undefined, err => console.warn('Zombie rig unavailable',err));
+  function attach(e) {
+    if(e.visual || !rigs.length) return;
+    const src=rigs[e.type==='titan'?rigs.length-1:0], inner=clone(src.scene), root=new THREE.Group();
+    root.add(inner); inner.updateMatrixWorld(true);
+    const bounds=new THREE.Box3().setFromObject(inner), h=bounds.max.y-bounds.min.y;
+    if(Number.isFinite(h)&&h>0.01){inner.scale.multiplyScalar(1.8/h);inner.position.y-=bounds.min.y*1.8/h;}
+    inner.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;}});
+    const mixer=new THREE.AnimationMixer(inner), actions=Object.fromEntries(src.animations.map(c=>[c.name,mixer.clipAction(c)]));
+    e.visual={root,inner,mixer,actions,current:null};scene.add(root);
+  }
+  function removeVisual(e){const v=e.visual;if(!v)return;v.mixer.stopAllAction();v.mixer.uncacheRoot(v.inner);v.root.removeFromParent();e.visual=null;}
+  function animate(e,dt){attach(e);const v=e.visual;if(!v)return false;v.root.position.set(e.x,e.y,e.z);v.root.rotation.y=e.yaw;v.root.scale.setScalar(e.scale);const name=e.hit>.65?'Idle_Attack':e.moving<.15?'Idle':e.type==='runner'?'Run':'Walk';const next=v.actions[name];if(next&&v.current!==name){const prev=v.actions[v.current];next.reset().play();if(prev)next.crossFadeFrom(prev,.18,false);v.current=name;}v.mixer.update(dt*(e.slow>0?.3:1));return true;}
+
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.92 });
   const mesh = new THREE.InstancedMesh(geometry, material, limit * 12);
@@ -14,7 +32,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   document.body.append(hud);
   let wave=0, health=100, kills=0, pending=0, delay=2, spawnDelay=0, age=0, lastBlast=false;
   const distance = (e,p) => Math.hypot(e.x-p.x,e.z-p.z);
-  function reset() { enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
+  function reset() { enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
   function spawn() {
     const p=walker.feet, a=Math.random()*Math.PI*2, r=18+Math.random()*10;
     const type=wave%5===0 && pending===1?'titan':wave>1 && Math.random()<0.3?'runner':'walker';
@@ -38,9 +56,10 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       if(a>=Math.min(0,theta)-0.08 && a<=Math.max(0,theta)+0.08) e.hp-=150;
     }
   }
-  function draw() {
+  function draw(dt) {
     let i=0;
     for(const e of enemies) {
+      if(animate(e,dt)) continue;
       const s=e.scale, swing=Math.sin(e.stride+e.phase)*0.55*e.moving, c=Math.cos(e.yaw), t=Math.sin(e.yaw);
       const part=(x,y,z,w,h,d,rx,shade)=>{
         dummy.position.set(e.x+(x*c+z*t)*s,e.y+y*s,e.z+(-x*t+z*c)*s);
@@ -66,9 +85,9 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   function update(dt,cast) {
     if(dt>0 && health>0) {
       age+=dt;
-      if(!enemies.length && !pending) {delay-=dt;if(delay<=0){wave++;pending=Math.min(limit,6+wave*4);delay=3;}}
+      if(!enemies.length && !pending) {delay-=dt;if(delay<=0){wave++;pending=Math.min(90,6+(wave-1)*4);delay=3;}}
       spawnDelay-=dt;
-      if(pending && spawnDelay<=0 && enemies.length<limit){spawn();pending--;spawnDelay=.22;}
+      if(pending && spawnDelay<=0 && enemies.length<limit){spawn();pending--;spawnDelay=Math.max(.35,2*Math.pow(.9,wave-1));}
       if(cast?.pour==='frost' && cast.target) area(cast.target,cast.spread,45*dt,1.5);
       const boom=blast.phase==='boom';
       if(boom&&!lastBlast) area(blast.centre,22,220,0,3);
@@ -95,10 +114,10 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
         e.y=world.ground(e.x,e.z);
         if(d<1.6*e.scale && Math.abs(p.y-e.y)<2*e.scale && e.hit===0){health=Math.max(0,health-(e.type==='titan'?18:7));e.hit=1.1;}
       }
-      for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){enemies.splice(i,1);kills++;}
+      for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){removeVisual(enemies[i]);enemies.splice(i,1);kills++;}
     }
-    draw();
+    draw(health>0?dt:0);
     hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
   }
-  return {update,reset,fireHit,windHit,cutHit,dispose(){mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
+  return {update,reset,fireHit,windHit,cutHit,dispose(){disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
 }
