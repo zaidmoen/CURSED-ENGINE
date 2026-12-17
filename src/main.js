@@ -305,6 +305,7 @@ function tick(dt) {
   if (cleave?.steer(inp.look.x, inp.look.y)) { inp.look.x = 0; inp.look.y = 0; inp.move.x = 0; inp.move.y = 0; inp.jump = inp.jumpHeld = false; inp.sprint = false; inp.dash = false; inp.spell = 0; }
   if (cutTip) cutTip.hidden = cleave?.phase !== 'aim';
   // (while the giant stands they stand where they are, and turn: he turns with them)
+  if (!graphics.reduced && !free && survival?.eclipse.locked) { inp.move.x=inp.move.y=0; inp.look.x=inp.look.y=0; inp.jump=inp.jumpHeld=false; inp.sprint=inp.dash=false; }
   if (giant?.locked) { inp.move.x = 0; inp.move.y = 0; inp.jump = inp.jumpHeld = false; inp.sprint = false; inp.dash = false; inp.spell = 0; }
   // (the Cleave's stopped and slowed time is his as well: he walks, jumps and falls as slowly as the world goes, and
   // only his look is his own. Otherwise he ran about at full speed among things hanging in the air.)
@@ -349,6 +350,11 @@ function tick(dt) {
     camera.rotateY(Math.sin(shaking * 53 + 2) * Math.sin(shaking * 29) * 0.022 * amount + impactDirection.x * directional);
     camera.rotateZ(Math.sin(shaking * 47 + 4) * 0.012 * amount);
   }
+  if(graphics.shake && survival?.eclipse.active){
+    const s=survival.eclipse.shake*graphics.shake;
+    camera.rotateX(Math.sin(air.uniforms.uNow.value*47)*s*.12);
+    camera.rotateZ(Math.sin(air.uniforms.uNow.value*31)*s*.065);
+  }
   // (and the Cleave's blows)
   if (cleave && graphics.shake) {
     camera.rotateX(cleave.jolt.x * graphics.shake);
@@ -376,6 +382,8 @@ function tick(dt) {
   if (spells) spells.update(dt * pace, dt); else { blast.update(dt * pace, dt, camera.position); hole.update(dt * pace, dt, camera.position); twister.update(dt * pace, dt, camera.position); }
   if (begun && !deaf) survival?.update(back > 0 ? 0 : dt * pace, spells?.cast);
   // After spells have assigned their four lamps, add the eclipse to the weakest slot.
+  survival?.eclipse.orient(camera);
+  for(const stage of survival?.eclipse.drainCues()??[])sound?.cue('eclipse',{stage});
   const eclipseLamp=survival?.eclipse.lamp;
   if(eclipseLamp?.power>0){
     const U=air.uniforms, colors=U.uLampCol.value;
