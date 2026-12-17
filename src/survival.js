@@ -30,10 +30,37 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   const hud = document.createElement('div');
   Object.assign(hud.style, {position:'fixed', top:'24px', left:'24px', zIndex:'8', pointerEvents:'none', color:'#fff', background:'#10141ddd', padding:'14px 20px', border:'1px solid #65736a', font:'bold 15px system-ui', whiteSpace:'pre-line'});
   document.body.append(hud);
+  const effects=[], meteors=[];
+  let energy=0, ultimate='', ultimateTime=0, request='', meteorClock=0;
+  function key(e){if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName||''))return;const k=e.code;if(['KeyZ','KeyX','KeyC'].includes(k)){request=k;e.preventDefault();}}
+  window.addEventListener('keydown',key);
+  function effect(p,r,color,life=.7){
+    if(effects.length>=48)return;
+    const m=new THREE.Mesh(new THREE.SphereGeometry(1,16,12),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.65,wireframe:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+    m.position.set(p.x,p.y,p.z);scene.add(m);effects.push({m,r,life,max:life});
+  }
+  function clearEffects(){for(const e of effects){e.m.removeFromParent();e.m.geometry.dispose();e.m.material.dispose();}effects.length=0;meteors.length=0;}
+  function tickUltimate(dt){
+    if(request&&energy>=100&&ultimateTime<=0){
+      energy=0;ultimate=request==='KeyZ'?'METEOR JUDGMENT':request==='KeyX'?'GRAVITY REVERSAL':'CHAIN JUDGMENT';ultimateTime=ultimate==='GRAVITY REVERSAL'?4:ultimate==='METEOR JUDGMENT'?5:1.5;meteorClock=0;
+      const p=walker.feet;
+      if(ultimate==='CHAIN JUDGMENT'){
+        let last={x:p.x,y:p.y+1,z:p.z};const remaining=new Set(enemies.filter(e=>e.hp>0&&distance(e,p)<45));
+        for(let i=0;i<80&&remaining.size;i++){let target=null,best=Infinity;for(const e of remaining){const d=distance(e,last);if(d<best){best=d;target=e;}}if(best>18)break;remaining.delete(target);target.hp-=120+i*2;target.stun=1;target.vy=8;target.airborne=true;effect({x:target.x,y:target.y+1,z:target.z},2.5,0x88ccff,.6);last=target;}
+      }
+    }
+    request='';
+    if(ultimateTime>0){
+      ultimateTime=Math.max(0,ultimateTime-dt);
+      if(ultimate==='METEOR JUDGMENT'){meteorClock-=dt;if(meteorClock<=0){meteorClock=.22;const p=walker.feet,a=Math.random()*6.283,r=5+Math.random()*23,x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r,y=world.ground(x,z);if(Number.isFinite(y)){meteors.push({x,y,z,t:.65});effect({x,y:y+18,z},2,0xff6622,.65);}}}
+    }
+    for(let i=meteors.length-1;i>=0;i--){const m=meteors[i];m.t-=dt;if(m.t<=0){area(m,9,180,0,5);effect(m,12,0xff5522);meteors.splice(i,1);}}
+    for(let i=effects.length-1;i>=0;i--){const e=effects[i];e.life-=dt;if(e.life<=0){e.m.removeFromParent();e.m.geometry.dispose();e.m.material.dispose();effects.splice(i,1);}else{e.m.scale.setScalar(.2+e.r*(1-e.life/e.max));e.m.material.opacity=.65*e.life/e.max;}}
+  }
   let combo=0, comboTime=0, fusion='', fusionTime=0;
   let wave=0, health=100, kills=0, pending=0, delay=2, spawnDelay=0, age=0, lastBlast=false;
   const distance = (e,p) => Math.hypot(e.x-p.x,e.z-p.z);
-  function reset() { combo=0;comboTime=0;fusion='';fusionTime=0; enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
+  function reset() { clearEffects();energy=0;ultimate='';ultimateTime=0;request='';combo=0;comboTime=0;fusion='';fusionTime=0; enemies.forEach(removeVisual); enemies.length=0; mesh.count=0; wave=0; health=100; kills=0; pending=0; delay=2; spawnDelay=0; age=0; lastBlast=false; }
   function spawn() {
     const p=walker.feet, a=Math.random()*Math.PI*2, r=18+Math.random()*10;
     const type=wave%5===0 && pending===1?'titan':wave>1 && Math.random()<0.3?'runner':'walker';
@@ -85,7 +112,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
   }
   function update(dt,cast) {
     if(dt>0 && health>0) {
-      age+=dt;comboTime-=dt;if(comboTime<=0)combo=0;fusionTime=Math.max(0,fusionTime-dt);
+      tickUltimate(dt);age+=dt;comboTime-=dt;if(comboTime<=0)combo=0;fusionTime=Math.max(0,fusionTime-dt);
       if(!enemies.length && !pending) {delay-=dt;if(delay<=0){wave++;pending=Math.min(2000,50*Math.pow(1.65,wave-1)|0);delay=3;}}
       spawnDelay-=dt;
       if(pending && spawnDelay<=0 && enemies.length<limit){for(let j=0;j<Math.min(8,pending,limit-enemies.length);){spawn();pending--;j++;}spawnDelay=Math.max(.035,.12*Math.pow(.85,wave-1));}
@@ -95,6 +122,7 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       lastBlast=boom;
       for(const e of enemies){
         e.captured=false;
+        if(ultimate==='GRAVITY REVERSAL'&&ultimateTime>0&&distance(e,walker.feet)<35){e.captured=true;e.airborne=true;e.vy+=24*dt;e.vy=Math.min(e.vy,10);e.stun=.5;}
         const singular=hole.phase==='open'||hole.phase==='shut';
         const tornado=twister.phase==='live'||twister.phase==='slam';
         const c=singular?hole.centre:twister.base;
@@ -143,10 +171,10 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
         e.y=world.ground(e.x,e.z);
         if(e.stun<=0 && d<1.6*e.scale && Math.abs(p.y-e.y)<2*e.scale && e.hit===0){health=Math.max(0,health-(e.type==='titan'?18:7));e.hit=1.1;}
       }
-      for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){removeVisual(enemies[i]);enemies.splice(i,1);kills++;combo++;comboTime=5;}
+      for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){removeVisual(enemies[i]);enemies.splice(i,1);kills++;energy=Math.min(100,energy+4);combo++;comboTime=5;}
     }
     draw(health>0?dt:0);
-    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length)+'\nCOMBO × '+combo+'  '+(combo>=100?'SSS':combo>=50?'S':combo>=20?'A':'')+(fusionTime>0?'\n'+fusion:''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
+    hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length)+'\nCOMBO × '+combo+'  '+(combo>=100?'SSS':combo>=50?'S':combo>=20?'A':'')+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+energy+'%  [Z] Meteor  [X] Gravity  [C] Chain'+(ultimateTime>0?'\n'+ultimate:''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
   }
-  return {update,reset,fireHit,windHit,cutHit,dispose(){disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
+  return {update,reset,fireHit,windHit,cutHit,dispose(){window.removeEventListener('keydown',key);clearEffects();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
 }
