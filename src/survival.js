@@ -5,9 +5,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
 // Optional survival prototype. All geometry is original and procedural.
-export function createSurvival({ scene, world, walker, blast, hole, twister }) {
+export function createSurvival({ scene, world, walker, blast, hole, twister, air }) {
   const enemies = [], limit = 500;
-  const coffin=createCoffin(scene,world);
+  const coffin=createCoffin(scene,world,air);
   const vfx=createCursedVFX(scene,(x,z)=>world.ground(x,z));
   const rigs = [], loader = new GLTFLoader();
   let disposed = false;
@@ -185,8 +185,9 @@ export function createSurvival({ scene, world, walker, blast, hole, twister }) {
       }
       for(let i=enemies.length-1;i>=0;i--) if(enemies[i].hp<=0){removeVisual(enemies[i]);enemies.splice(i,1);kills++;energy=Math.min(100,energy+4);combo++;comboTime=5;}
     }
+    if(health<=0 && coffin.active)coffin.reset();
     vfx.update(Math.max(0,dt));draw(health>0?dt:0);
     hud.textContent=health>0?'CURSED SURVIVAL\nWave '+wave+'  •  HP '+health+'  •  Kills '+kills+'\nRemaining '+(pending+enemies.length)+'\nCOMBO × '+combo+'  '+(combo>=100?'SSS':combo>=50?'S':combo>=20?'A':'')+(fusionTime>0?'\n'+fusion:'')+'\nULTIMATE '+energy+'%  [Z] Meteor  [X] Gravity  [C] Chain  [V] Coffin'+(coffin.active?'\nCOFFIN '+coffin.strikes+'/'+coffin.count:'')+(ultimateTime>0?'\n'+ultimate:'')+'\nASCENSION '+['DORMANT','AWAKENING','OVERDRIVE','GOD ASCENSION'][ascension]+'  •  SHATTERS '+shattered+(eventTime>0?'\n'+event+'  '+Math.ceil(eventTime)+'s':''):'YOU FELL\nWave '+wave+'  •  Kills '+kills+'\nPress R to restart';
   }
-  return {update,reset,fireHit,windHit,cutHit,dispose(){coffin.dispose();vfx.dispose();window.removeEventListener('keydown',key);clearEffects();ringGeo.dispose();meteorGeo.dispose();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
+  return {update,reset,fireHit,windHit,cutHit,coffin,dispose(){coffin.dispose();vfx.dispose();window.removeEventListener('keydown',key);clearEffects();ringGeo.dispose();meteorGeo.dispose();disposed=true;enemies.forEach(removeVisual);mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose();hud.remove();}};
 }
