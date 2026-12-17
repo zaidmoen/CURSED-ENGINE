@@ -854,6 +854,31 @@ export function createSound({ offline = 0 } = {}) {
   let cleaveDraw = null;
   function cue(what, o) {
     const at = t();
+    // Layer the game's own recordings into one dramatic, stage-synchronised cue.
+    if(what==='eclipse'){
+      const stage=o.stage;
+      if(stage==='awakening'){
+        play('glint',{at,gain:.38,rate:.58,air:.3,shape:[[0,.05],[.7,.9],[2.3,.6],[3.2,.001]]});
+        play('boom',{at,gain:.18,rate:.38,rev:true,low:700,shape:[[0,.05],[1.1,.5],[2.8,.001]]});
+      }else if(stage==='alignment'){
+        play('bladering',{at,gain:.32,rate:.62,air:.35,shape:[[0,.05],[.65,1],[2.2,.001]]});
+        play('glint',{at:at+.35,gain:.24,rate:.8,air:.35});
+      }else if(stage==='silence'){
+        duck(at,.07,.65);
+        play('shing',{at,gain:.24,rate:.62,low:4200,to:head});
+      }else if(stage==='impact'){
+        duck(at,.14,.7);
+        play('boom',{at,gain:.92,rate:.61,air:.4});
+        play('slam',{at:at+.045,gain:.83,rate:.56,air:.3});
+        play('rockbreak',{at:at+.21,gain:.48,rate:.8});
+      }else if(stage==='surge'||stage==='final'){
+        const last=stage==='final';
+        play('boom',{at,gain:last ? .72 : .48,rate:last ? .54 : .73,air:.35});
+        play('thump',{at:at+.06,gain:last ? .65 : .43,rate:.62,to:head});
+        if(last)play('glint',{at:at+.55,gain:.25,rate:.49,air:.45});
+      }
+      return;
+    }
     // The Cleave: a soft glowing swoosh while the line is drawn; let go, a short ringing swoosh like a blade drawn,
     // and the world falls silent for the frozen instant; then the cut lands, a deep heavy hit, and stone grinds as
     // the halves begin to slide, with masonry breaking under it.
