@@ -23,11 +23,11 @@ export function createAir() {
   const uniforms = {
     uNow: { value: 0 },
     uSun: { value: SUN.clone() },
-    uSunCol: { value: lin('#fff0d2', 1.22) },
-    uSkyCol: { value: lin('#7c92ff', 0.72) },
-    uHaze: { value: lin('#8fbdf6') },
-    uHazeSun: { value: lin('#e9e2d2') },
-    uAirK: { value: 0.0044 },
+    uSunCol: { value: lin('#ffcc91', 1.22) },
+    uSkyCol: { value: lin('#7598cf', 0.72) },
+    uHaze: { value: lin('#506587') },
+    uHazeSun: { value: lin('#ce957c') },
+    uAirK: { value: 0.0062 },
     uWind: { value: new THREE.Vector4(0.86, 0.5, 0.55, 0) },
     uPush: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] },
     uRide: { value: Array.from({ length: 16 }, () => new THREE.Matrix4()) },
@@ -41,7 +41,7 @@ export function createAir() {
     uRing: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector4(0, 0, 1, 0)) }, uRingCol: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector3(1, 1, 1)) }, uRingSides: { value: [3, 3, 3, 3, 3, 3] },
     uMap: { value: new THREE.Vector4(MAP.x0, MAP.z0, 1 / MAP.size, MAP.size) },
     // the meadow's greens: fresh, yellow, straw, lush
-    uG1: { value: lin('#56b23a') }, uG2: { value: lin('#8cc63a') }, uG3: { value: lin('#cfd058') }, uG4: { value: lin('#2a8c46') },
+    uG1: { value: lin('#408167') }, uG2: { value: lin('#8dac59') }, uG3: { value: lin('#d6ac63') }, uG4: { value: lin('#196059') },
     uEarth: { value: lin('#d4a468') }, uSand: { value: lin('#d9c896') }, uAsh: { value: lin('#2a2622') }, uFrost: { value: lin('#dff2ff') },
   };
   // (the parts of trees: 512 of them at most, three rows: rest, now, turn)
@@ -96,16 +96,33 @@ float aNoise3(vec3 p) {
 // the air between the eye and a place
 vec3 air(vec3 col, vec3 world) {
   vec3 v = world - cameraPosition; float d = length(v);
-  float f = (1.0 - exp(-d * uAirK)) * 0.97;
+  // Integrate an exponential density profile along the ray, including horizontal rays.
+  float slope = clamp(v.y * 0.085, -6.0, 6.0);
+  float integral = abs(slope) < 0.001 ? 1.0 : (1.0 - exp(-slope)) / slope;
+  float mist = clamp(exp(-0.085 * cameraPosition.y) * integral, 0.0, 2.0);
+  float f = (1.0 - exp(-d * uAirK * (0.58 + 0.72 * mist))) * 0.97;
   vec3 haze = mix(uHaze, uHazeSun, pow(max(dot(v / max(d, 1e-3), uSun), 0.0), 3.0) * 0.6);
-  return mix(col, haze, f);
+  float forwardLight = pow(max(dot(v / max(d, 0.001), uSun), 0.0), 18.0);
+  return mix(col, haze, f) + uSunCol * forwardLight * f * (1.0 - f) * 0.65;
 }
 // the light of whatever is burning or aglow nearby, at a place
 vec3 lamps(vec3 world) {
   vec3 s = vec3(0.0);
   if (uLampOn < 0.5) return s;
-  for (int i = 0; i < 4; i++) { float d = distance(world, uLamp[i].xyz) / max(uLamp[i].w, 0.001); s += uLampCol[i] * (1.0 - smoothstep(0.6, 1.0, d)) / (1.0 + 7.0 * d * d); }
+  for (int i = 0; i < 4; i++) { float d = distance(world, uLamp[i].xyz) / max(uLamp[i].w, 0.001); s += uLampCol[i] * (1.0 + 0.48 * exp(-12.0 * d * d)) * (1.0 - smoothstep(0.6, 1.0, d)) / (1.0 + 7.0 * d * d); }
   return s;
+}
+// GGX dielectric highlights with Schlick Fresnel and Smith visibility.
+vec3 sunGlint(vec3 w, vec3 N, float rough, float shadow) {
+  vec3 V = normalize(cameraPosition - w), H = normalize(V + uSun);
+  float nv = max(dot(N, V), 0.001), nl = max(dot(N, uSun), 0.0);
+  float nh = max(dot(N, H), 0.0), a2 = rough * rough * rough * rough;
+  float denom = nh * nh * (a2 - 1.0) + 1.0;
+  float D = a2 / (3.14159 * denom * denom);
+  float k = (rough + 1.0) * (rough + 1.0) * 0.125;
+  float vis = 0.25 / (mix(nv, 1.0, k) * mix(nl, 1.0, k));
+  float F = 0.04 + 0.96 * pow(clamp(1.0 - dot(V, H), 0.0, 1.0), 5.0);
+  return uSunCol * D * F * vis * nl * shadow;
 }
 // a thing's colour under so much sun (0 to 1) and so much open sky (0 to 1)
 vec3 lit(vec3 albedo, float sun, float sky) { return albedo * (uSunCol * sun + uSkyCol * (0.42 + 0.58 * sky)); }

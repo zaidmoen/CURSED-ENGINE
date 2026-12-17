@@ -317,7 +317,7 @@ export async function createWorld({ air, scene, say, turn, graphics }) {
   await turn();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false,
-    uniforms: { uNow: U.uNow, uSun: U.uSun, uZenith: { value: C('#2f79e6') }, uHorizon: { value: C('#b9e2ff') }, uCloud: { value: C('#fffaf0').multiplyScalar(1.45) }, uCloudMid: { value: C('#f6e4ee') }, uCloudShade: { value: C('#9fb4ea') } },
+    uniforms: { uNow: U.uNow, uSun: U.uSun, uZenith: { value: C('#142449') }, uHorizon: { value: C('#778caa') }, uCloud: { value: C('#ffd2a2').multiplyScalar(1.45) }, uCloudMid: { value: C('#b58b91') }, uCloudShade: { value: C('#485581') } },
     vertexShader: /* glsl */ `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       varying vec3 vDir; uniform float uNow; uniform vec3 uSun; uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uCloud; uniform vec3 uCloudMid; uniform vec3 uCloudShade;
@@ -347,6 +347,11 @@ export async function createWorld({ air, scene, say, turn, graphics }) {
           cc = mix(cc, uCloudShade * 0.9, under * 0.5);
           col = mix(col, cc, c * 0.96);
         }
+        // A thin eclipsed disc with an amber diffraction halo behind the clouds.
+        float arc = length(d - uSun);
+        float occult = (1.0 - smoothstep(0.031, 0.034, arc)) * (1.0 - c);
+        col = mix(col, vec3(0.028, 0.018, 0.055), occult);
+        col += vec3(2.7, 1.15, 0.37) * exp(-abs(arc - 0.035) * 380.0) * (1.0 - c);
         gl_FragColor = vec4(col, 1.0);
       }`,
   }));
@@ -423,6 +428,16 @@ export async function createWorld({ air, scene, say, turn, graphics }) {
   float lTurf = (1.0 - lKind.r) * (1.0 - lKind.g) * (1.0 - lBare);
   lC += vec3(2.2, 0.55, 0.06) * lSt.b * smoothstep(0.35, 0.75, aNoise(xz * 5.0 + uNow * vec2(0.7, 1.3))) * lTurf;
   lC += vec3(1.6, 0.3, 0.03) * lTurf * lSt.r * (1.0 - lSt.b) * smoothstep(0.78, 0.9, aNoise(xz * 9.0 + 17.0)) * (0.5 + 0.5 * sin(uNow * 2.0 + xz.x * 3.0)) * step(lSt.r, 0.98);
+  lC += sunGlint(vWorld, lN, mix(0.86, 0.32, clamp(lSt.g, 0.0, 1.0)), lSelf * outgoingLight.g);
+  // Use the existing rewindable burn and excavation fields as conforming decals.
+  float damage = max(lBare, lSt.r);
+  if (damage > 0.08) {
+    vec2 fissureUV = xz * 1.45 + aNoise(xz * 2.3) * 0.65;
+    float vein = abs(aNoise(fissureUV) - 0.48);
+    float crack = (1.0 - smoothstep(0.004, 0.026, vein)) * damage;
+    lC *= 1.0 - 0.68 * crack;
+    lC += vec3(1.65, 0.29, 0.025) * crack * lSt.b;
+  }
   lC += sealLight(xz) * 1.1;
   gl_FragColor = vec4(air(lC, vWorld), 1.0);`,
     });

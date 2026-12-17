@@ -103,6 +103,8 @@ export function createGrass(air, { count, tile, segs, fade, size, seed }) {
   float gBack = pow(max(dot(-gV, uSun), 0.0), 2.0);
   vec3 gC = lit(gAlb, gSh * (0.5 + 0.5 * vT), 0.3 + 0.7 * vT);
   gC += gAlb * uSunCol * vec3(0.85, 1.0, 0.3) * gBack * gSh * vT * 0.3;
+  gC *= mix(vec3(0.64, 0.76, 0.84), vec3(1.0), smoothstep(0.0, 0.65, vT));
+  gC += vec3(0.28, 0.14, 0.035) * gBack * gBack * gSh * pow(max(vT, 0.0), 5.0);
   gC += uSunCol * 0.07 * gSh * vGust * vT * vT;
   gC += gAlb * lamps(vWorld) * (0.35 + 0.65 * vT);
   // alight: it glows from its tip down; and under a seal it is lit in the seal's lines

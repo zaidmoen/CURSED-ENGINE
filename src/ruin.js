@@ -194,6 +194,9 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
   vec3 pSky = mix(uSkyCol, vec3(dot(uSkyCol, vec3(0.3333))), 0.6 * grey);
   vec3 pC = pAlb * (uSunCol * pL + pSky * (0.7 + 0.5 * (pN.y * 0.5 + 0.5)) + vec3(0.07, 0.09, 0.03) * (1.0 - pN.y) * 0.8);
   pC += pAlb * lamps(vWorld) * (0.4 + 0.6 * max(dot(pN, normalize(uLamp[0].xyz - vWorld)), 0.0));
+  float patina = aNoise(uv * 14.0 + vSeed.x * 37.0);
+  pC *= mix(0.84, 1.06, patina);
+  pC += sunGlint(vWorld, pN, pCap ? 0.82 : mix(0.46, 0.83, patina), outgoingLight.g);
   pC += vec3(1.9, 1.05, 0.42) * glow;
   // (the line of light where the cut was: it stands only while what was cut hangs over it, and is gone before that comes down through it)
   pC += cutSeam(vWorld);
