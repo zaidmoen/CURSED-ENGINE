@@ -184,7 +184,8 @@ const time = createTime({ air, world, fx, fire, ruin, blast, hole, twister, scen
 fitting.push(() => time.resize(innerHeight * renderer.getPixelRatio()));
 // (the Cleave draws its stroke in the scene and runs its own instant; its sounds go to the sound, which is made further down)
 const cutTip = document.getElementById('cut-tip');
-const giant = staff && !duelling && COLOSSUS ? createGiant({ air, world, ruin, fx, scene, wizards, heard: (what, o) => sound?.cue(what, o) }) : null;
+const giant = staff && !duelling && (COLOSSUS || survival) ? createGiant({ air, world, ruin, fx, scene, wizards, heard: (what, o) => sound?.cue(what, o), onImpact:data=>survival?.colossusHit(data) }) : null;
+survival?.setColossus(giant);
 const cleave = staff && !duelling ? createCleave({ air, world, ruin, fx, scene, camera, onCut: data => survival?.cutHit(data), heard: (what, o) => sound?.cue(what, o) }) : null;
 const spells = staff && !duelling ? createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom: renderer.domElement, onFireHit: (p,big) => survival?.fireHit(p,big), onWindHit: (g,dt) => survival?.windHit(g,dt), onSelect: (i) => spellsBar.select(i) }) : null;
 spellsBar.select(spells?.selected ?? 0);
@@ -410,7 +411,7 @@ function tick(dt) {
   else if (hole.dark > blast.dark) { post.doom = hole.dark; const g = hole.gone; post.doomTint(0.07 * (1 - g), 0.035 * (1 - g), 0.3 * (1 - 0.9 * g), 0.22 * (1 - g)); } else { post.doom = blast.dark; post.doomTint(0.5, 0.06, 0.05); }
   const eclipse = survival?.cinematic;
   if (eclipse && eclipse.dark > Math.max(time.dark,twister.dark,hole.dark,blast.dark)) {
-    post.doomWarm=0; post.doom=eclipse.dark; if(survival?.prism.active)post.doomTint(.075,.025,.24,.46);else post.doomTint(.11,.035,.24,.50);
+    post.doomWarm=0; post.doom=eclipse.dark; post.doomTint(.11,.035,.24,.50);
   }
   post.ink = blast.ink !== 0 ? blast.ink : time.ink; post.wave = time.wave; post.rewind = time.streak; post.white = Math.max(blast.white, hole.white, twister.white, time.white, duel?.white ?? 0, eclipse?.white ?? 0); post.blaze = blast.blaze * (1 - 0.88 * time.on);
   if (time.shockP > 0) post.shock(camera, time.centre, time.shockR, time.shockP);
@@ -420,7 +421,6 @@ function tick(dt) {
   if (cleave) post.cleave(cleave.post);
   // (in stopped time the eye has all the time it wants to get used to a glare: the blaze over the whole view and the closing of the eye for fire ease off)
   post.heat = Math.min(1, fire.glare * 0.85 + (spells?.glare ?? 0) * 0.6) * (1 - 0.6 * time.on);
-  post.spellBloom=(survival?.prism.bloom??0)/5.5;
   post.render(scene, camera, free || (third && me) || wide > 0.03 || ultimateWide > .03 ? null : staff, SUN, air.uniforms.uNow.value);
 }
 
